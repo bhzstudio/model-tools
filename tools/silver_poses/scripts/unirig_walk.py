@@ -1152,50 +1152,17 @@ def strike_pose(phase, keys):
     pose_arm("ARM_L", -1, arm_l, elbow_bend=-0.55, out_ratio=0.14, fist_curl=0.90)
 
 
-# (t, twist, lean, arm_r, elbow_r, arm_l): machado por cima e golpe para baixo
-CHOP_KEYS = [
-    (0.00, 0.30, 0.02, -0.25, -0.55, 0.15),
-    (0.30, 0.55, -0.05, 1.45, -0.90, -0.30),
-    (0.55, -0.45, 0.22, -1.60, -0.25, 0.30),
-    (0.75, -0.55, 0.20, -1.10, -0.40, 0.25),
-    (1.00, 0.30, 0.02, -0.25, -0.55, 0.15),
-]
-# picareta: golpe mais curto e baixo, tronco inclinado
-MINE_KEYS = [
-    (0.00, 0.20, 0.10, -0.20, -0.70, 0.10),
-    (0.30, 0.35, 0.02, 1.00, -0.95, -0.20),
-    (0.55, -0.30, 0.26, -1.35, -0.40, 0.25),
-    (0.75, -0.35, 0.24, -0.90, -0.50, 0.20),
-    (1.00, 0.20, 0.10, -0.20, -0.70, 0.10),
-]
-# pá: empurrão para frente com as duas mãos
-DIG_KEYS = [
-    (0.00, 0.00, 0.30, -0.60, -0.60, -0.60),
-    (0.40, 0.00, 0.45, -1.10, -0.30, -1.10),
-    (0.60, 0.00, 0.50, -1.30, -0.20, -1.30),
-    (1.00, 0.00, 0.30, -0.60, -0.60, -0.60),
-]
-# martelo: golpe curto na altura da cintura
-BUILD_KEYS = [
-    (0.00, 0.10, 0.08, -0.15, -0.70, 0.20),
-    (0.30, 0.20, 0.06, 0.90, -1.00, 0.30),
-    (0.55, -0.20, 0.16, -1.00, -0.50, 0.30),
-    (0.75, -0.20, 0.14, -0.60, -0.60, 0.20),
-    (1.00, 0.10, 0.08, -0.15, -0.70, 0.20),
-]
-# apanhar do chão: tronco dobra até o chão e volta
-PICK_KEYS = [
-    (0.00, 0.00, 0.05, 0.05, -0.30, 0.05),
-    (0.50, 0.00, 0.75, -0.35, -0.10, -0.35),
-    (1.00, 0.00, 0.05, 0.05, -0.30, 0.05),
-]
-# recuo de golpe: o tronco vai para trás e volta
-FLINCH_KEYS = [
-    (0.00, 0.00, 0.02, -0.20, -0.50, 0.20),
-    (0.30, 0.10, -0.20, -0.50, -0.90, -0.40),
-    (0.60, -0.10, -0.10, -0.20, -0.60, -0.10),
-    (1.00, 0.00, 0.02, -0.20, -0.50, 0.20),
-]
+
+
+# Quadros-chave dos verbos de trabalho ficam em clips/villager_verbs.json (dados, não código).
+# Formato: clipe -> lista de (t, torso_twist, torso_lean, arm_r, elbow_r, arm_l), t em [0,1], último = primeiro.
+CLIP_TABLES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "clips", "villager_verbs.json"), encoding="utf-8"))
+CHOP_KEYS = CLIP_TABLES["chop"]
+MINE_KEYS = CLIP_TABLES["mine"]
+DIG_KEYS = CLIP_TABLES["dig"]
+BUILD_KEYS = CLIP_TABLES["build"]
+PICK_KEYS = CLIP_TABLES["pick_up"]
+FLINCH_KEYS = CLIP_TABLES["flinch"]
 
 
 def pose_chop(phase):

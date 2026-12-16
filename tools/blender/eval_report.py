@@ -17,7 +17,7 @@ import pathlib
 import statistics
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-MD = ROOT.parent / "IA_gen_paper" / "05-avaliacao-humana-vs-juiz.md"
+MD = ROOT / "paper" / "05-avaliacao-humana-vs-juiz.md"
 QS = ("q1", "q2", "q3")
 QNAME = {"q1": "Q1 parece WC3", "q2": "Q2 fiel ao concept", "q3": "Q3 usaria na alfa"}
 AUTO = (("iou_front", "IoU front"), ("iou_left", "IoU left"), ("iou_rts", "IoU rts"), ("parts", "parts k/n"))

@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PAPER = ROOT.parent / "IA_gen_paper"
+PAPER = ROOT / "paper"
 CSV = PAPER / "results-roster-v6.csv"
 EVAL = ROOT / "artifacts/model-sheets/eval"
 STIMULI = EVAL / "stimuli"

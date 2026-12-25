@@ -1,0 +1,31 @@
+# d2z: isometric 3D ARPG built in Zig + raylib 5.5 (OpenGL 3.3 / WebGL 2).
+# Camera values come from d2z/src/present/camera3d.zig and iso.zig; renderer caps from src/present/shaders/lit3d.zig.
+[project]
+name = "d2z"
+home = "../../d2z"
+
+[camera]
+projection = "ortho"
+yaw = 45
+pitch = 55
+ppu = 22.6274
+directions = 8
+
+[pixel]
+outline = true
+quantise = false
+
+[palette]
+space = "oklab"
+
+[output]
+adapter = "d2z_glb"
+root = "assets/models"
+
+[gates]
+max_bones = 32
+max_lights = 8
+silhouette_iou = [0.70, 0.70]
+detail_budget = 0.30
+lut_size_webgl = 33
+lut_size_desktop = 65

@@ -14,6 +14,8 @@ tools grade them against concept sheets. `paper/` is the research write-up (Port
 - Needs `blender` (4.x) and `python3.14` on PATH; `uvx` for lint.
 
 ## Flow (current)
+0. Before generating: search the ready-made sources in `docs/model-sources.md` and suggest up to 3 placeholders;
+   generate only when the user picks none (or none fits).
 1. Unit = hand script `tools/blender/units/<id>.py` (`hand_unit.py`: wedge pieces rigid on a rig family, family clips,
    64x64 palette). Family = 2nd arg of its `H.build(...)` line.
 2. Review: `tools/blender/hand_review.sh <id> <family>` -> `artifacts/model-sheets/hand/<id>/` (sheet.png, clips.png,

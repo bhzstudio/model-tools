@@ -2,6 +2,16 @@
 
 Usage:
   python tools/ai_rig_pipeline/anim_gate.py <outdir> <name> [--clip walk|run|idle|attack|die] [--anim-3d path]
+      [--max-<metric> N ...] [--fix-flips]
+
+Motion metrics (#15), per bone tail in world space from anim_3d.json, written under metrics.motion:
+  rotation_flips  neighbour quaternions (bone "quat", wxyz) with dot < 0; --fix-flips negates them and rewrites the json
+  pops            frame step > POP_K x the bone's median moving step, outside its "contacts" {bone: [frame, ...]}
+  start_stops     speed drops to ~0 for < MIN_REST_STEPS steps and comes back
+  hold_drift      travel inside the declared "holds" {bone: [[first, last], ...]}, in game_h units
+  overshoots      gestures (between rests) that pass their end pose and come back
+  ballistic_err   "ballistic": {"bone", "frames": [first, last]} + "fps": |2a + g| / g of the parabola fit on height
+Thresholds: LIMITS (None = report only).
 
 Exits 0 on PASS, 1 on FAIL.
 """
@@ -17,6 +27,15 @@ from PIL import Image
 
 MAX_GROUND_DRIFT_3D = 0.03
 MIN_MOTION_RATIO = 0.015
+
+POP_K = 4.0  # a step this many times the bone's median moving step is a pop
+REST_FRAC = 0.05  # speed under this fraction of the bone's peak = stopped
+MIN_REST_STEPS = 3  # a stop this long (or touching a clip end) is a rest; shorter ones are start_stops
+STILL_M = 1e-4  # a bone whose peak step is under this never moves
+OVERSHOOT_TOL = 0.10  # passing the gesture's end pose by more than this fraction of its travel
+G_GAME = 9.81  # m/s^2; anim_3d positions are metres at game scale (override with top-level "g")
+LIMITS = {"rotation_flips": 0, "pops": 0, "start_stops": None, "hold_drift": 0.01, "overshoots": None,
+          "ballistic_err": 0.15}
 
 
 def load_frames(outdir: str, name: str):
@@ -107,13 +126,137 @@ def _check_stride_3d(sig: dict, game_h: float, floor_z: float, clip: str, frames
     return fails
 
 
-def check_3d_biomechanics(path: str | None, clip: str) -> tuple[list[str], dict]:
+def _entries(frame: dict):
+    for key, val in frame.items():
+        if isinstance(val, list):
+            for i, e in enumerate(val):
+                yield e.get("name", f"{key}.{i}"), e
+        else:
+            yield key, val
+
+
+def bone_tracks(frames: list[dict]) -> tuple[dict, dict]:
+    """name -> tail positions (N, 3); name -> quaternions (N, 4) for bones that carry one every frame."""
+    pos, quat = {}, {}
+    for frame in frames:
+        for name, e in _entries(frame):
+            pos.setdefault(name, []).append(e["tail"])
+            if "quat" in e:
+                quat.setdefault(name, []).append(e["quat"])
+    return ({n: np.array(p, float) for n, p in pos.items()},
+            {n: np.array(q, float) for n, q in quat.items() if len(q) == len(frames)})
+
+
+def rotation_flips(q: np.ndarray) -> int:
+    return int((np.einsum("ij,ij->i", q[:-1], q[1:]) < 0).sum())
+
+
+def fix_flips(q: np.ndarray) -> np.ndarray:
+    q = q.copy()
+    for i in range(1, len(q)):
+        if np.dot(q[i - 1], q[i]) < 0:
+            q[i] = -q[i]
+    return q
+
+
+def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    edges = np.diff(np.concatenate(([0], mask.astype(int), [0])))
+    return list(zip(np.flatnonzero(edges == 1).tolist(), np.flatnonzero(edges == -1).tolist()))
+
+
+def stop_runs(steps: np.ndarray, free: np.ndarray) -> tuple[list, list]:
+    """(rests, start_stops) as half-open step ranges; a bone that never moves has neither."""
+    if steps.max() < STILL_M:
+        return [], []
+    runs = _runs(steps < REST_FRAC * steps.max())
+    rests = [r for r in runs if r[1] - r[0] >= MIN_REST_STEPS or r[0] == 0 or r[1] == len(steps)]
+    return rests, [r for r in runs if r not in rests and free[r[0]:r[1]].all()]
+
+
+def pops(steps: np.ndarray, free: np.ndarray) -> int:
+    moving = steps[free & (steps > STILL_M)]
+    return int((steps[free] > POP_K * np.median(moving)).sum()) if len(moving) else 0
+
+
+def overshoots(p: np.ndarray, rests: list) -> int:
+    """Gestures run from one rest to the next; the pose where the next rest starts is the target."""
+    count, start = 0, 0
+    for r0, r1 in rests:
+        d = p[r0] - p[start]
+        travel = float(d @ d)
+        if r0 > start and travel > STILL_M ** 2:
+            count += int(((p[start:r0 + 1] - p[start]) @ d / travel).max() > 1 + OVERSHOOT_TOL)
+        start = r1
+    return count
+
+
+def hold_drift(p: np.ndarray, holds: list) -> float:
+    return max((float(np.linalg.norm(p[a:b + 1] - p[a], axis=1).max()) for a, b in holds), default=0.0)
+
+
+def bone_motion(p: np.ndarray, contacts: list, holds: list, game_h: float) -> dict:
+    steps = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    touch = np.isin(np.arange(len(p)), contacts)
+    free = ~(touch[:-1] | touch[1:])
+    rests, blips = stop_runs(steps, free)
+    return {"pops": pops(steps, free), "start_stops": len(blips), "overshoots": overshoots(p, rests),
+            "hold_drift": round(hold_drift(p, holds) / game_h, 4)}
+
+
+def ballistic_fit(d: dict, pos: dict) -> dict:
+    """Parabola z = a t^2 + b t + c on the declared airborne frames; the acceleration is 2a, never a."""
+    spec, g = d["ballistic"], float(d.get("g", G_GAME))
+    first, last = spec["frames"]
+    z = pos[spec["bone"]][first:last + 1, 2]
+    a = float(np.polyfit(np.arange(len(z)) / float(d["fps"]), z, 2)[0])
+    return {"ballistic_accel": round(2 * a, 3), "ballistic_g": g, "ballistic_err": round(abs(2 * a + g) / g, 4)}
+
+
+def motion_metrics(d: dict, fix: bool = False) -> dict:
+    """Per-bone and per-clip motion metrics; fix=True also repairs quaternion flips inside d."""
+    pos, quats = bone_tracks(d["frames"])
+    contacts, holds = d.get("contacts", {}), d.get("holds", {})
+    bones = {n: bone_motion(p, contacts.get(n, []), holds.get(n, []), float(d["game_h"])) for n, p in pos.items()}
+    fixed = 0
+    for n, q in quats.items():
+        if fix:
+            fixed += rotation_flips(q)
+            q = fix_flips(q)
+            _store_quats(d["frames"], n, q)
+        bones[n]["rotation_flips"] = rotation_flips(q)
+    clip = {k: sum(b.get(k, 0) for b in bones.values()) for k in ("rotation_flips", "pops", "start_stops", "overshoots")}
+    clip["hold_drift"] = max((b["hold_drift"] for b in bones.values()), default=0.0)
+    clip["rotation_flips_fixed"] = fixed
+    if "ballistic" in d:
+        clip.update(ballistic_fit(d, pos))
+    return {"clip": clip, "bones": bones}
+
+
+def _store_quats(frames: list[dict], name: str, q: np.ndarray) -> None:
+    for i, frame in enumerate(frames):
+        for n, e in _entries(frame):
+            if n == name:
+                e["quat"] = [round(float(v), 6) for v in q[i]]
+
+
+def motion_fails(clip: dict, limits: dict) -> list[str]:
+    return [f"3D {k}={clip[k]} > max {lim}" for k, lim in limits.items()
+            if lim is not None and k in clip and clip[k] > lim]
+
+
+def check_3d_biomechanics(path: str | None, clip: str, limits: dict = LIMITS,
+                          fix: bool = False) -> tuple[list[str], dict]:
     if not path or not os.path.exists(path):
         return [], {}
     d = json.load(open(path, encoding="utf-8"))
     game_h, floor_z, frames = float(d["game_h"]), float(d["floor_z"]), d["frames"]
+    motion = motion_metrics(d, fix)
+    if fix and motion["clip"]["rotation_flips_fixed"]:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(d, fh)
     sig = _extract_3d_signals(frames)
     fails = _check_stride_3d(sig, game_h, floor_z, clip, frames) if clip in ("walk", "run") else []
+    fails.extend(motion_fails(motion["clip"], limits))
     if clip in ("walk", "run", "idle") and sig["hand_gap"] < sig["hip_dx"] * 1.15:
         fails.append(f"3D hands clumping near centerline: {sig['hand_gap']:.3f}m")
     if clip == "die" and frames[-1]["HEAD"]["tail"][2] > floor_z + 0.50 * game_h:
@@ -122,11 +265,13 @@ def check_3d_biomechanics(path: str | None, clip: str) -> tuple[list[str], dict]
         "hip_width_m": round(sig["hip_dx"], 3),
         "min_hand_gap_m": round(sig["hand_gap"], 3),
         "planted_foot_z_span_m": round(float(sig["low_foot_z"].max() - sig["low_foot_z"].min()), 4),
+        "motion": motion,
     }
     return fails, info
 
 
-def run_gate(outdir: str, name: str, clip: str = "walk", anim_3d: str | None = None):
+def run_gate(outdir: str, name: str, clip: str = "walk", anim_3d: str | None = None,
+             limits: dict = LIMITS, fix_flips: bool = False):
     _, frames = load_frames(outdir, name)
     if len(frames) < 2:
         return False, [f"need >=2 frames matching {outdir}/{name}_fNN.png"], {}
@@ -141,7 +286,7 @@ def run_gate(outdir: str, name: str, clip: str = "walk", anim_3d: str | None = N
     has_3d = bool(a3d and os.path.exists(a3d))
     if clip in ("walk", "run"):
         fails.extend(check_2d_stride(boxes, has_3d, clip))
-    f3d, info3d = check_3d_biomechanics(a3d, clip)
+    f3d, info3d = check_3d_biomechanics(a3d, clip, limits, fix_flips)
     fails.extend(f3d)
     return len(fails) == 0, fails, {"clip": clip, "frames": len(frames), "motion_ratio": round(motion, 4), **info3d}
 
@@ -153,9 +298,13 @@ def main() -> None:
     ap.add_argument("--clip", default="walk", choices=("walk", "run", "idle", "attack", "die"))
     ap.add_argument("--anim-3d", default=None)
     ap.add_argument("--json-out", default=None)
+    ap.add_argument("--fix-flips", action="store_true", help="negate flipped quaternions and rewrite --anim-3d")
+    for key, default in LIMITS.items():
+        ap.add_argument(f"--max-{key.replace('_', '-')}", type=float, default=default, dest=f"max_{key}")
     args = ap.parse_args()
 
-    ok, fails, metrics = run_gate(args.outdir, args.name, args.clip, args.anim_3d)
+    limits = {k: getattr(args, f"max_{k}") for k in LIMITS}
+    ok, fails, metrics = run_gate(args.outdir, args.name, args.clip, args.anim_3d, limits, args.fix_flips)
     result = {"status": "PASS" if ok else "FAIL", "fails": fails, "metrics": metrics}
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:

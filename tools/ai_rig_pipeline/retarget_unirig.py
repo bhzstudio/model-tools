@@ -326,7 +326,8 @@ def _make_height_mat(floor_z: float, hmax: float = 8.0):
 def _snapshot_3d(arm, rig: dict) -> dict:
     def _bt(name):
         pb = arm.pose.bones[name]
-        return {"head": list(arm.matrix_world @ pb.head), "tail": list(arm.matrix_world @ pb.tail)}
+        return {"head": list(arm.matrix_world @ pb.head), "tail": list(arm.matrix_world @ pb.tail),
+                "quat": list((arm.matrix_world @ pb.matrix).to_quaternion())}
     snap = {"PELVIS": _bt(rig["PELVIS"]), "HEAD": _bt(rig["HEAD"])}
     for k in ("LEG_R", "LEG_L", "ARM_R", "ARM_L"):
         if k in rig:

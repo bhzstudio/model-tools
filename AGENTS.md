@@ -20,13 +20,14 @@ tools grade them against concept sheets. `paper/` is the research write-up (Port
    64x64 palette). Family = 2nd arg of its `H.build(...)` line.
 2. Review: `tools/blender/hand_review.sh <id> <family>` -> `artifacts/model-sheets/hand/<id>/` (sheet.png, clips.png,
    overlay.png, silhouette.txt) + `assets/models-sets/hand/<id>.glb`.
-3. Grade: agent `.claude/agents/model-reviewer.md`, gate by gate against `.claude/rules/art-profile.md`.
+3. Grade: agent `docs/agents/model-reviewer.md`, gate by gate against `docs/art-profile.md`.
 4. Install into the game: `make install CF_GAME=<game>` (also rebuilds the game's cloth table, `assets/unit_cloth.tsv`).
 5. Buildings: hand-modelled Blender scripts `tools/blender/buildings_<race>.py` from the design text (`reports/design/`).
 
 ## Verify
 - `make test` (unittest, blender suite) + `make lint` (ruff, C901 <= 10). Both must pass before a change is done.
 - Install-type scripts write into the game checkout through the links: run them only on purpose.
+- Never `make check` in castle_fight for model work. Never `pkill` castle_fight (other agents run it).
 
 ## Rules
 - Generated output (runs, renders, sheets) lives in the ignored output folder, never in git.
@@ -43,4 +44,4 @@ tools grade them against concept sheets. `paper/` is the research write-up (Port
 
 ## model-tools
 This repo is becoming model-tools, one engine serving several games. How a game uses it, and the only allowed way to move code into `model_tools/`: `FOR-AGENTS.md`.
-Reusable agent guides for rig, VFX study, and polish loop: `skills/`.
+Reusable agent guides for rig, VFX study, polish loop, and installing into a game: `skills/` (`install-into-game` included). Art rules: `docs/art-profile.md`.

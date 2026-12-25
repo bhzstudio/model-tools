@@ -58,4 +58,4 @@ Turn a short reference clip into measurable timing parameters and human-biped jo
      ```bash
      python3.14 tools/blender/motion_trace.py <model.glb> <clip> --out <trace.png> --json-out <trace.json>
      ```
-   - Judge final readability from the game camera angle (see `.claude/rules/art-profile.md` rule A7).
+   - Judge final readability from the game camera angle (see `docs/art-profile.md` rule A7).

@@ -1,6 +1,6 @@
 # Ready-made 3D sources (placeholders before generating)
 
-The game runs on alpha placeholders (`.claude/rules/art-profile.md`). Before generating or hand-scripting a new
+The game runs on alpha placeholders (`docs/art-profile.md`). Before generating or hand-scripting a new
 model, the agent searches these sources and **suggests** up to 3 matches. The user picks one or says "generate".
 Nothing from here is downloaded into git: files go under `$CF_PAPER/datasets/<source>/`.
 

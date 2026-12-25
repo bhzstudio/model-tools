@@ -36,7 +36,7 @@ an adapter under `model_tools/adapters/`.
 ## Castle Fight (rigged low-poly GLBs)
 - Profile: `profiles/castle_fight.toml` (adapter `castle_fight_install`; camera is unverified, see the file).
 - Build and review today: `make link CF_GAME=<castle_fight>`, then `tools/blender/hand_review.sh <id> <family>`;
-  install with `make install CF_GAME=<castle_fight>`. Art rules: `.claude/rules/art-profile.md`.
+  install with `make install CF_GAME=<castle_fight>`. Art rules: `docs/art-profile.md`.
 - Nothing of this flow has moved yet; `mt lowpoly` answers "not migrated".
 
 ## How to move a piece (the only allowed way)

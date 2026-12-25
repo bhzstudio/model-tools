@@ -440,13 +440,19 @@ def main(argv):
         got = {argv[2]: grade_ref(argv[1], argv[2], float(argv[3]) if len(argv) > 3 else 0.0)}
         report = {"attacks": got}
     else:
-        report = grade_model(argv[0], argv[2].split("+") if len(argv) > 2 else ())
+        try:            # Blender exits 0 on a script error: a GLB that cannot be read must fail here
+            report = grade_model(argv[0], argv[2].split("+") if len(argv) > 2 else ())
+        except (RuntimeError, StopIteration) as err:
+            print(f"attack_gate: cannot grade {argv[0]}: {err!r}", flush=True)
+            return 2
         got = report["attacks"]
         if len(argv) > 1 and argv[1] != "-":
             pathlib.Path(argv[1]).write_text(json.dumps(report, indent=1))
     for name, m in got.items():
         print("attack_gate:", line(name, m), flush=True)
-    return 1 if any(m["fails"] for m in got.values()) else 0
+    if not got:
+        print("attack_gate: no attack clip graded", flush=True)
+    return 1 if not got or any(m["fails"] for m in got.values()) else 0
 
 
 if __name__ == "__main__":

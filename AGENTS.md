@@ -34,5 +34,12 @@ tools grade them against concept sheets. `paper/` is the research write-up (Port
 - Lessons: `tasks/lessons.md` (add one after any correction).
 - Every paper used -> one row in `docs/references.md`, same commit.
 
+## Review rules
+- Gates fail closed: missing file, failed parse or nothing matched exits non-zero, never PASS by not reading
+  (`tests/tools/blender/test_gates_fail_closed.py`).
+- A script never overwrites a file it did not create (input, game file, user scene) without an explicit `--write`.
+- One fact in one place: two files stating the same value differently is a severe bug (e.g. a threshold in
+  `art-profile.md` and in code); the doc points at the code constant.
+
 ## model-tools
 This repo is becoming model-tools, one engine serving several games. How a game uses it, and the only allowed way to move code into `model_tools/`: `FOR-AGENTS.md`.

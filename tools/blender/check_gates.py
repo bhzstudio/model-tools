@@ -37,9 +37,13 @@ def main():
     args = ap.parse_args()
     lo, hi = BUDGETS[args.kind]
     clips = (0, 0) if args.static else CLIPS
+    glbs = sorted(args.folder.glob("*.glb"))
+    if not glbs:                                    # a wrong or empty folder must not pass
+        print(f"check_gates: no GLB in {args.folder}")
+        return 2
     bad = 0
     print(f"{'file':28} {'tris':>5}  {'budget':>9}  mats skin anims flip sliver% comps  gate")
-    for glb in sorted(args.folder.glob("*.glb")):
+    for glb in glbs:
         tris, mats, skins, anims = stats(glb)
         m = mesh_lint.lint(glb)
         lint_bad = mesh_lint.failing(m, glb.name != "clay.glb")
@@ -48,7 +52,7 @@ def main():
         bad += 0 if ok else 1
         print(f"{glb.name:28} {tris:5}  {f'{lo}-{hi}':>9}  {mats:4} {skins:4} {anims:5} {m['flipped']:4} {m['sliver_pct']:7} {m['components']:5}  "
               f"{'PASS' if ok else 'FAIL'}{' ' + ','.join(lint_bad) if lint_bad else ''}")
-    print(f"\n{len(list(args.folder.glob('*.glb')))} models, {bad} failing")
+    print(f"\n{len(glbs)} models, {bad} failing")
     return 1 if bad else 0
 
 

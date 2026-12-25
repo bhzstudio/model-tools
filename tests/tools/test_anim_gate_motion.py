@@ -60,13 +60,23 @@ def defects():
         "hold_drift": clip(hand_x=drift),
         "overshoots": clip(hand_x=over),
         "ballistic_err": clip(accel=G / 2),
+        "reversals": jitter(clip()),
     }
+
+
+def jitter(d, first=3, a=0.02):
+    """Adds TOOL, still but for six frames (0.21 s at FPS) where it goes back and forth three times."""
+    for i, f in enumerate(d["frames"]):
+        k = i - first
+        x = a * (-1) ** k if 0 <= k < 6 else 0.0
+        f["TOOL"] = {"head": [0, 0, 1], "tail": [x, 0, 1.5]}
+    return d
 
 
 class MotionMetrics(unittest.TestCase):
     def test_clean_clip_reads_zero(self):
         m = anim_gate.motion_metrics(clip())["clip"]
-        for key in ("rotation_flips", "pops", "start_stops", "overshoots", "hold_drift"):
+        for key in ("rotation_flips", "pops", "start_stops", "overshoots", "hold_drift", "reversals"):
             self.assertEqual(m[key], 0, key)
         self.assertLess(m["ballistic_err"], 0.01)
         self.assertAlmostEqual(m["ballistic_accel"], -G, places=2)
@@ -80,6 +90,11 @@ class MotionMetrics(unittest.TestCase):
     def test_half_g_drop_reads_as_factor_two(self):
         m = anim_gate.motion_metrics(clip(accel=G / 2))["clip"]
         self.assertAlmostEqual(m["ballistic_err"], 0.5, places=2)
+
+    def test_jitter_reads_three_reversals_on_its_bone(self):
+        bones = anim_gate.motion_metrics(jitter(clip()))["bones"]
+        self.assertGreaterEqual(bones["TOOL"]["reversals"], 3)
+        self.assertEqual(bones["HAND"]["reversals"], 0)
 
     def test_fix_flips_negates_and_clears(self):
         d = defects()["rotation_flips"]

@@ -12,6 +12,8 @@ Motion metrics (#15), per bone tail in world space from anim_3d.json, written un
   overshoots      gestures (between rests) that pass their end pose and come back
   ballistic_err   "ballistic": {"bone", "frames": [first, last]} + "fps": |2a + g| / g of the parabola fit on height
   foot_slide_cm   largest horizontal foot-contact travel inside one stance (foot_lock.py, #1; --max-slide-cm)
+  reversals       turns (neighbour steps with dot < 0) in a run of > 2 within REVERSAL_S, outside contacts: jitter or
+                  pop (#12, tools/blender/motion_trace.py paints them); needs "fps", a limit without it fails
 Thresholds: LIMITS (None = report only).
 
 Exits 0 on PASS, 1 on FAIL.
@@ -37,8 +39,10 @@ MIN_REST_STEPS = 3  # a stop this long (or touching a clip end) is a rest; short
 STILL_M = 1e-4  # a bone whose peak step is under this never moves
 OVERSHOOT_TOL = 0.10  # passing the gesture's end pose by more than this fraction of its travel
 G_GAME = 9.81  # m/s^2; anim_3d positions are metres at game scale (override with top-level "g")
+REVERSAL_S = 0.25  # seconds inside which more than 2 turns of one bone are a reversal run
+REVERSAL_RUN = 3
 LIMITS = {"rotation_flips": 0, "pops": 0, "start_stops": None, "hold_drift": 0.01, "overshoots": None,
-          "ballistic_err": 0.15, "foot_slide_cm": None}
+          "ballistic_err": 0.15, "foot_slide_cm": None, "reversals": None}
 LIMIT_ALIASES = {"foot_slide_cm": ("--max-slide-cm",)}
 
 
@@ -194,17 +198,35 @@ def overshoots(p: np.ndarray, rests: list) -> int:
     return count
 
 
+def reversal_frames(p: np.ndarray, free: np.ndarray, fps: float) -> list[int]:
+    """Frames where the path turns back (dot of the steps around it < 0, both moving and free) and that sit in a
+    window of REVERSAL_S holding at least REVERSAL_RUN such turns."""
+    d = np.diff(p, axis=0)
+    ok = (np.linalg.norm(d, axis=1) > STILL_M) & free
+    turns = np.flatnonzero((np.einsum("ij,ij->i", d[:-1], d[1:]) < 0) & ok[:-1] & ok[1:]) + 1
+    span = REVERSAL_S * fps
+    hot = set()
+    for t in turns:
+        run = turns[(turns >= t) & (turns <= t + span)]
+        if len(run) >= REVERSAL_RUN:
+            hot.update(run.tolist())
+    return sorted(hot)
+
+
 def hold_drift(p: np.ndarray, holds: list) -> float:
     return max((float(np.linalg.norm(p[a:b + 1] - p[a], axis=1).max()) for a, b in holds), default=0.0)
 
 
-def bone_motion(p: np.ndarray, contacts: list, holds: list, game_h: float) -> dict:
+def bone_motion(p: np.ndarray, contacts: list, holds: list, game_h: float, fps: float | None = None) -> dict:
     steps = np.linalg.norm(np.diff(p, axis=0), axis=1)
     touch = np.isin(np.arange(len(p)), contacts)
     free = ~(touch[:-1] | touch[1:])
     rests, blips = stop_runs(steps, free)
-    return {"pops": pops(steps, free), "start_stops": len(blips), "overshoots": overshoots(p, rests),
-            "hold_drift": round(hold_drift(p, holds) / game_h, 4)}
+    out = {"pops": pops(steps, free), "start_stops": len(blips), "overshoots": overshoots(p, rests),
+           "hold_drift": round(hold_drift(p, holds) / game_h, 4)}
+    if fps:
+        out["reversals"] = len(reversal_frames(p, free, float(fps)))
+    return out
 
 
 def ballistic_fit(d: dict, pos: dict) -> dict:
@@ -219,8 +241,9 @@ def ballistic_fit(d: dict, pos: dict) -> dict:
 def motion_metrics(d: dict, fix: bool = False) -> dict:
     """Per-bone and per-clip motion metrics; fix=True also repairs quaternion flips inside d."""
     pos, quats = bone_tracks(d["frames"])
-    contacts, holds = d.get("contacts", {}), d.get("holds", {})
-    bones = {n: bone_motion(p, contacts.get(n, []), holds.get(n, []), float(d["game_h"])) for n, p in pos.items()}
+    contacts, holds, fps = d.get("contacts", {}), d.get("holds", {}), d.get("fps")
+    bones = {n: bone_motion(p, contacts.get(n, []), holds.get(n, []), float(d["game_h"]), fps)
+             for n, p in pos.items()}
     fixed = 0
     for n, q in quats.items():
         if fix:
@@ -228,7 +251,8 @@ def motion_metrics(d: dict, fix: bool = False) -> dict:
             q = fix_flips(q)
             _store_quats(d["frames"], n, q)
         bones[n]["rotation_flips"] = rotation_flips(q)
-    clip = {k: sum(b.get(k, 0) for b in bones.values()) for k in ("rotation_flips", "pops", "start_stops", "overshoots")}
+    summed = ("rotation_flips", "pops", "start_stops", "overshoots") + (("reversals",) if fps else ())
+    clip = {k: sum(b.get(k, 0) for b in bones.values()) for k in summed}
     clip["hold_drift"] = max((b["hold_drift"] for b in bones.values()), default=0.0)
     clip["rotation_flips_fixed"] = fixed
     if "ballistic" in d:
@@ -244,8 +268,11 @@ def _store_quats(frames: list[dict], name: str, q: np.ndarray) -> None:
 
 
 def motion_fails(clip: dict, limits: dict) -> list[str]:
-    return [f"3D {k}={clip[k]} > max {lim}" for k, lim in limits.items()
-            if lim is not None and k in clip and clip[k] > lim]
+    fails = [f"3D {k}={clip[k]} > max {lim}" for k, lim in limits.items()
+             if lim is not None and k in clip and clip[k] > lim]
+    if limits.get("reversals") is not None and "reversals" not in clip:
+        fails.append("3D reversals: no fps in anim_3d.json to time them")
+    return fails
 
 
 def check_3d_biomechanics(path: str | None, clip: str, limits: dict = LIMITS,

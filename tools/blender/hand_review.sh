@@ -8,6 +8,8 @@
 #   review.png        tools/review_pack.py: silhouettes, colour and match-scale tiles of the idle and the walk, with
 #                     neutral labels: what a blind reviewer judges (UNIT_HEIGHT=<game units>, default 1.0)
 #   clips.png         four frames of every clip, side and three-quarter views
+#   trace.png         tools/blender/motion_trace.py on the walk (TRACE_CLIP=<clip>): long exposure + skeleton trails,
+#                     match camera and side, reversal runs in red (numbers in work/trace.json)
 #   silhouette.txt    tools/blender/silhouette.py against the approved sheet (IoU per view, parts)
 #   overlay.png       its overlays: yellow = match, green = model outside the sheet, red = sheet uncovered
 # and installs the model as assets/models-sets/hand/<id>.glb (+ .rig/.joints), the set the game opens
@@ -52,6 +54,11 @@ for clip in ${CLIPS//,/ }; do
     ROWS+=("$WORK/row_$clip.png")
 done
 magick "${ROWS[@]}" -append -resize 70% "$OUT/clips.png"
+TRACE_CLIP="${TRACE_CLIP:-walk}"
+if [[ ",$CLIPS," == *",$TRACE_CLIP,"* ]]; then
+    python3.14 tools/blender/motion_trace.py "$OUT/model.glb" "$TRACE_CLIP" --out "$OUT/trace.png" \
+        --json-out "$WORK/trace.json"
+fi
 
 python3.14 tools/blender/silhouette.py "$SHEET" "$OUT/model.glb" "$WORK/sil" --shape --rig "$FAMILY" \
     >"$OUT/silhouette.txt" 2>&1 || true            # the strict spill gate fails; the numbers are the result
@@ -70,4 +77,4 @@ if [ -d game ] && [ "${HAND_SET:-1}" != 0 ] && [ -z "${OUT_ID:-}" ]; then   # ca
   cp "$OUT/model.glb" "$SET/$ID.glb"
   node game/scripts/fetch_models.mjs --rig-only "$SET/$ID.glb"
 fi
-echo "review: $OUT/sheet.png $OUT/review.png $OUT/clips.png $OUT/overlay.png"
+echo "review: $OUT/sheet.png $OUT/review.png $OUT/clips.png $OUT/trace.png $OUT/overlay.png"

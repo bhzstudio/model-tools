@@ -14,7 +14,7 @@ Rules to grade: `.claude/rules/art-profile.md` (A1-A10). Read it first.
 - Design text: `grep -rl <id> reports/design/` (race file).
 
 ## Evidence (one Bash call each; `R=artifacts/model-sheets/hand/<id>`)
-1. Fresh renders: if `$R/model.glb` is older than the script, `tools/blender/hand_review.sh <id> <family>`. Read `$R/sheet.png` (concept on top, front/side/back, three-quarter, match camera), `$R/clips.png`, `$R/overlay.png`, `$R/silhouette.txt`.
+1. Fresh renders: if `$R/model.glb` is older than the script, `tools/blender/hand_review.sh <id> <family>`. Read `$R/sheet.png` (concept on top, front/side/back, three-quarter, match camera), `$R/clips.png`, `$R/overlay.png`, `$R/silhouette.txt`. Before grading any motion (A4, A8), read `$R/trace.png` (long exposure + skeleton trails of the walk, match camera and side): blurred where it should be sharp = drift, sharp where it should move = locked limb, red trail = jitter or pop (counts per bone in its caption and `$R/work/trace.json`).
 2. Mesh: `python3.14 tools/blender/mesh_lint.py $R/model.glb`
 3. Palette: `magick identify $R/model.palette.png`; `magick $R/model.palette.png -scale 800% $TMPDIR/<id>-pal.png` and Read it.
 4. Strike: `blender -b -P tools/blender/attack_gate.py -- $R/model.glb $TMPDIR/<id>-attack.json`

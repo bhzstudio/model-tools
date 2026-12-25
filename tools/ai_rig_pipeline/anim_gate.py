@@ -11,6 +11,7 @@ Motion metrics (#15), per bone tail in world space from anim_3d.json, written un
   hold_drift      travel inside the declared "holds" {bone: [[first, last], ...]}, in game_h units
   overshoots      gestures (between rests) that pass their end pose and come back
   ballistic_err   "ballistic": {"bone", "frames": [first, last]} + "fps": |2a + g| / g of the parabola fit on height
+  foot_slide_cm   largest horizontal foot-contact travel inside one stance (foot_lock.py, #1; --max-slide-cm)
 Thresholds: LIMITS (None = report only).
 
 Exits 0 on PASS, 1 on FAIL.
@@ -25,6 +26,8 @@ import sys
 import numpy as np
 from PIL import Image
 
+from foot_lock import bind_beside, foot_slide_cm
+
 MAX_GROUND_DRIFT_3D = 0.03
 MIN_MOTION_RATIO = 0.015
 
@@ -35,7 +38,8 @@ STILL_M = 1e-4  # a bone whose peak step is under this never moves
 OVERSHOOT_TOL = 0.10  # passing the gesture's end pose by more than this fraction of its travel
 G_GAME = 9.81  # m/s^2; anim_3d positions are metres at game scale (override with top-level "g")
 LIMITS = {"rotation_flips": 0, "pops": 0, "start_stops": None, "hold_drift": 0.01, "overshoots": None,
-          "ballistic_err": 0.15}
+          "ballistic_err": 0.15, "foot_slide_cm": None}
+LIMIT_ALIASES = {"foot_slide_cm": ("--max-slide-cm",)}
 
 
 def load_frames(outdir: str, name: str):
@@ -251,6 +255,7 @@ def check_3d_biomechanics(path: str | None, clip: str, limits: dict = LIMITS,
     d = json.load(open(path, encoding="utf-8"))
     game_h, floor_z, frames = float(d["game_h"]), float(d["floor_z"]), d["frames"]
     motion = motion_metrics(d, fix)
+    motion["clip"]["foot_slide_cm"] = foot_slide_cm(d, bind_beside(path))
     if fix and motion["clip"]["rotation_flips_fixed"]:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(d, fh)
@@ -300,7 +305,8 @@ def main() -> None:
     ap.add_argument("--json-out", default=None)
     ap.add_argument("--fix-flips", action="store_true", help="negate flipped quaternions and rewrite --anim-3d")
     for key, default in LIMITS.items():
-        ap.add_argument(f"--max-{key.replace('_', '-')}", type=float, default=default, dest=f"max_{key}")
+        ap.add_argument(f"--max-{key.replace('_', '-')}", *LIMIT_ALIASES.get(key, ()), type=float, default=default,
+                        dest=f"max_{key}")
     args = ap.parse_args()
 
     limits = {k: getattr(args, f"max_{k}") for k in LIMITS}

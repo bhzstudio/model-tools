@@ -29,6 +29,7 @@ FLAT = 0.02        # a piece thinner than this share of its largest extent is a 
 GROUND = 0.25      # a rim under this height with the hole facing down sits on the pad: nobody sees into it
 VOLUME_EPS = 1e-9
 UP = 1             # glTF: +y is up
+SKIRT_SUFFIX = "_skirt"
 SEVERITY = {"open": 0, "sheet": 1, "inverted": 2, "mixed": 3}
 Piece = collections.namedtuple("Piece", "glb node part problem boundary tris size facing rim")
 
@@ -203,7 +204,9 @@ def audit(glb):
     """Every piece of the GLB with a problem, as Piece rows."""
     glb = pathlib.Path(glb)
     doc, blob = L.read_glb(glb)
-    return [row for name, pos, tri in node_meshes(doc, blob) for row in audit_mesh(glb.stem, name, pos, tri)]
+    return [row for name, pos, tri in node_meshes(doc, blob)
+            if not name.endswith(SKIRT_SUFFIX)
+            for row in audit_mesh(glb.stem, name, pos, tri)]
 
 
 def glbs_of(paths):

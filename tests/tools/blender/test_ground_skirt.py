@@ -88,7 +88,7 @@ class GroundSkirt(unittest.TestCase):
             # Inner 4 vertices at footprint corners have alpha 1; outer 4 expanded by 0.25 have alpha 0
             np.testing.assert_allclose(rgba[:4, 3], 1.0)
             np.testing.assert_allclose(rgba[4:, 3], 0.0)
-            np.testing.assert_allclose(rgba[:, :3], [0.6, 0.5, 0.4], atol=1e-5)
+            np.testing.assert_allclose(rgba[:, :3], np.broadcast_to([0.6, 0.5, 0.4], (8, 3)), atol=1e-5)
             self.assertAlmostEqual(float(pos[4:, 0].min()), -0.25, places=4)
             self.assertAlmostEqual(float(pos[4:, 0].max()), 1.25, places=4)
             self.assertAlmostEqual(float(pos[4:, 2].min()), -0.25, places=4)
@@ -107,7 +107,7 @@ class GroundSkirt(unittest.TestCase):
             _, _, _, pos, rgba, _ = skirt_node(doc, blob)
             self.assertAlmostEqual(float(pos[4:, 0].min()), -0.5, places=4)
             self.assertAlmostEqual(float(pos[4:, 0].max()), 1.5, places=4)
-            np.testing.assert_allclose(rgba[:, :3], [0x80 / 255.0, 0xC0 / 255.0, 0x40 / 255.0], atol=1e-5)
+            np.testing.assert_allclose(rgba[:, :3], np.broadcast_to([0x80 / 255.0, 0xC0 / 255.0, 0x40 / 255.0], (8, 3)), atol=1e-5)
 
     def test_building_holes_ignores_skirt_node(self):
         with tempfile.TemporaryDirectory() as tmp:

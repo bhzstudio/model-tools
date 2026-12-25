@@ -59,6 +59,10 @@ class FailClosed(unittest.TestCase):
         self.py(BLENDER / "mesh_lint.py", self.missing, "--parts")
         self.py(BLENDER / "mesh_lint.py", self.empty("unit.glb"), "--parts")
 
+    def test_dataset_sweep(self):
+        self.py(ROOT / "tools/dataset_3d/sweep.py", self.missing, "--json-out", self.tmp / "sweep.json")
+        self.py(ROOT / "tools/dataset_3d/sweep.py", self.empty_dir, "--json-out", self.tmp / "sweep.json")
+
     def test_building_holes(self):
         self.py(BLENDER / "building_holes.py", self.missing, "--check")
         self.py(BLENDER / "building_holes.py", self.empty_dir, "--check")

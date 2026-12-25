@@ -36,4 +36,9 @@ when suggesting.
    requires the "Scenario" credit.
 6. A placeholder that fails the gates is dropped, not patched by eye: generate instead.
 
-Tooling planned: fetch + SHA check + sweep (issue #10), pixel-atlas import onto the palette (issue #13).
+## Tooling
+
+- Fetch + SHA-256 check (issue #10): `uv run --with huggingface_hub --with pyarrow tools/dataset_3d/fetch.py --n 50 --seed 0`
+- Fetch pixel-atlas `engine/` GLBs (issue #13): `python3 tools/dataset_3d/fetch.py --source pixel-atlas --match 'sword|shield' --n 20`
+- Sweep (`mesh_lint.py` + `--parts` + `building_holes`): `python3 tools/dataset_3d/sweep.py <folder> --json-out sweep.json`
+- Import pixel-atlas prop onto a unit's 64x64 palette (issue #13): `python3 tools/blender/prop_import.py <item.glb|id> --palette <unit>/model.palette.png --out p.glb [--family biped] [--write]`

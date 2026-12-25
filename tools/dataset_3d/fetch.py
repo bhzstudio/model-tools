@@ -7,7 +7,12 @@
 scenario-labs/3d-collection: data/train-00000-of-00001.parquet, then N of its GLB outputs drawn with `seed`
 (huggingface_hub.snapshot_download with allow_patterns), each SHA-256 checked against the parquet.
 A missing file, a file without the glTF magic or a wrong hash exits 1; so does an index with no GLB.
-Destination $CF_PAPER/datasets/scenario-3d/ (--dest overrides); the drawn list goes to sample.json there.
+
+    python3 tools/dataset_3d/fetch.py --source pixel-atlas --match 'sword|shield' --n 20      # issue #13
+
+codepawl/pixel-atlas-glb: metadata.jsonl, then N (same seeded draw) of the items whose title, subject or caption
+match REGEX (case-insensitive), their engine/ GLB only. The metadata lists no hash: magic + presence are checked.
+Destination $CF_PAPER/datasets/<scenario-3d | pixel-atlas>/ (--dest overrides); the drawn list goes to sample.json.
 """
 import argparse
 import hashlib
@@ -15,16 +20,27 @@ import json
 import os
 import pathlib
 import random
+import re
 import sys
 
-SOURCES = {"scenario": ("scenario-labs/3d-collection", "scenario-3d")}
 PARQUET = "data/train-00000-of-00001.parquet"
+METADATA = "metadata.jsonl"
+# source -> (Hugging Face dataset, folder under $CF_PAPER/datasets, index file)
+SOURCES = {"scenario": ("scenario-labs/3d-collection", "scenario-3d", PARQUET),
+           "pixel-atlas": ("codepawl/pixel-atlas-glb", "pixel-atlas", METADATA)}
 
 
 def scenario_glbs(rows):
     """[(path, sha256)] of every GLB output of the parquet rows, sorted by path."""
     return sorted({(o["path"], o["sha256"]) for r in rows for o in (r.get("outputs") or [])
                    if str(o.get("path", "")).lower().endswith(".glb")})
+
+
+def atlas_glbs(rows, pattern):
+    """[(files.engine, None)] of the metadata rows whose title, subject or caption match `pattern`."""
+    rx = re.compile(pattern, re.IGNORECASE)
+    return sorted((r["files"]["engine"], None) for r in rows if (r.get("files") or {}).get("engine")
+                  and rx.search(" ".join(str(r.get(k, "")) for k in ("title", "subject", "caption"))))
 
 
 def sample(items, n, seed):
@@ -63,7 +79,9 @@ def download(repo, dest, patterns):
     snapshot_download(repo_id=repo, repo_type="dataset", local_dir=dest, allow_patterns=patterns)
 
 
-def read_rows(dest):
+def read_rows(source, dest):
+    if source == "pixel-atlas":
+        return [json.loads(line) for line in (dest / METADATA).read_text().splitlines() if line.strip()]
     try:
         import pyarrow.parquet as pq
     except ImportError:
@@ -83,22 +101,24 @@ def dest_of(dest, folder):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", default="scenario", choices=sorted(SOURCES))
+    ap.add_argument("--match", default=".", help="pixel-atlas: regex over title/subject/caption")
     ap.add_argument("--n", type=int, default=50)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--dest", type=pathlib.Path, help="default $CF_PAPER/datasets/<source folder>/")
     ap.add_argument("--offline", action="store_true", help="no download: check the files already under the destination")
     a = ap.parse_args(argv)
-    repo, folder = SOURCES[a.source]
+    repo, folder, index = SOURCES[a.source]
     dest = dest_of(a.dest, folder)
     if not a.offline:
-        download(repo, dest, [PARQUET])
-    items = scenario_glbs(read_rows(dest))
+        download(repo, dest, [index])
+    rows = read_rows(a.source, dest)
+    items = atlas_glbs(rows, a.match) if a.source == "pixel-atlas" else scenario_glbs(rows)
     if not items:
-        sys.exit(f"{repo}: no GLB in the index")
+        sys.exit(f"{repo}: no GLB in the index matched")
     picked = sample(items, a.n, a.seed)
     if not a.offline:
         download(repo, dest, [rel for rel, _ in picked])
-    (dest / "sample.json").write_text(json.dumps({"repo": repo, "seed": a.seed, "n": a.n,
+    (dest / "sample.json").write_text(json.dumps({"repo": repo, "seed": a.seed, "n": a.n, "match": a.match,
                                                   "files": [rel for rel, _ in picked]}, indent=1))
     bad = bad_files(dest, picked)
     for rel, why in sorted(bad.items()):

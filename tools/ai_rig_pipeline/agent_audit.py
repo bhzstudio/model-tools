@@ -12,7 +12,17 @@ import subprocess
 import time
 
 
-def _build_prompt(board_path: str, docs_text: str) -> str:
+def _strips_text(strips: list[str]) -> str:
+    if not strips:
+        return ""
+    return (
+        "Also inspect these motion strips (tools/ai_rig_pipeline/motion_preview.py: one camera per strip, frames "
+        "neutral / widest silhouette / contact / recover): " + ", ".join(strips) + "\n"
+        "Judge (4) Motion: readable key poses, feet planted at contact, no limb popping or clipping between frames.\n"
+    )
+
+
+def _build_prompt(board_path: str, docs_text: str, strips: list[str] = ()) -> str:
     bname = os.path.basename(board_path)
     return (
         "You are a Senior Art Director & Technical Rigger auditing high-resolution (512px) "
@@ -21,6 +31,7 @@ def _build_prompt(board_path: str, docs_text: str) -> str:
         f"Inspect the image visually: {board_path}\n"
         "Evaluate EVERY unit row honestly against: (1) Style/Period accuracy, (2) Proportions & Silhouette, "
         "(3) Rig/Skinning/Pose defects (clipping, stretched UVs, floating limbs, unreadable attack).\n"
+        f"{_strips_text(list(strips))}"
         f"Return a clean Markdown section `### {bname}` with a table:\n"
         "| Unit | Style (1-5) | Silhouette (1-5) | Rig/Pose (1-5) | Verdict | Objective defects & exact fix |\n"
         "(Verdict = PASS, MINOR_FIX, or REDO)."
@@ -42,7 +53,8 @@ def _run_agent(tool: str, model: str, effort: str, prompt: str, timeout: int) ->
 def audit_board(board_path: str, docs_text: str, args) -> tuple[str, str]:
     bname = os.path.basename(board_path)
     t0 = time.time()
-    proc = _run_agent(args.agent, args.model, args.effort, _build_prompt(board_path, docs_text), args.timeout)
+    prompt = _build_prompt(board_path, docs_text, args.strip)
+    proc = _run_agent(args.agent, args.model, args.effort, prompt, args.timeout)
     if proc.returncode != 0:
         return bname, f"### {bname}\nERROR rc={proc.returncode}: {proc.stderr[-300:]}\n"
     print(f"[audit] {bname} ok ({time.time() - t0:.1f}s)", flush=True)
@@ -54,6 +66,7 @@ def main() -> None:
     ap.add_argument("--boards-dir", required=True, help="Directory containing REVIEW_BOARD_*.png")
     ap.add_argument("--art-doc", action="append", required=True, help="Path(s) to art/style direction markdown")
     ap.add_argument("--out", default=None, help="Output markdown report path")
+    ap.add_argument("--strip", action="append", default=[], help="motion_preview strip or mosaic PNG(s) to judge too")
     ap.add_argument("--agent", default="claude", choices=("claude", "agy", "codex"))
     ap.add_argument("--model", default="opus")
     ap.add_argument("--effort", default="high")
@@ -68,6 +81,9 @@ def main() -> None:
     boards = sorted(glob.glob(os.path.join(args.boards_dir, "REVIEW_BOARD_*.png")))
     if not boards:
         raise SystemExit(f"No REVIEW_BOARD_*.png found in {args.boards_dir}")
+    missing = [s for s in args.strip if not os.path.isfile(s)]
+    if missing:
+        raise SystemExit(f"Missing strip(s): {missing}")
 
     results = {}
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:

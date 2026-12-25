@@ -86,6 +86,15 @@ def row(cells):
     return out
 
 
+def column(rows):
+    out = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows) + 8 * (len(rows) - 1)), WHITE)
+    y = 0
+    for r in rows:
+        out.paste(r, (0, y))
+        y += r.height + 8
+    return out
+
+
 def pack(prefix, height, base_height=None):
     meta = json.loads(pathlib.Path(f"{prefix}_pose.json").read_text())
     view = {key: Image.open(f"{prefix}_pose_{key}.png").convert("RGBA") for key in meta["views"]}
@@ -113,12 +122,7 @@ def pack(prefix, height, base_height=None):
     rows.append(row(big))
     true = [match_tile(view[k], centres[k], scale, SCREEN_PX, g, t, metre) for k, g, t, _ in tiles]
     rows.append(labelled(row(true), "4 true size on a 720p screen (same tiles as row 3)"))
-    out = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows) + 8 * (len(rows) - 1)), WHITE)
-    y = 0
-    for r in rows:
-        out.paste(r, (0, y))
-        y += r.height + 8
-    return out
+    return column(rows)
 
 
 def main(argv=None):

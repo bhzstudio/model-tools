@@ -8,6 +8,7 @@
 # Env: GC_VIEWS=g,b  GC_PX=200  GC_ACTS=attack (name prefix)  GC_MEASURE=1 (numbers only, no render)
 import math
 import os
+import pathlib
 import sys
 import traceback
 
@@ -15,9 +16,11 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from views import GAME_ELEV as ELEV  # noqa: E402
+
 a = sys.argv[sys.argv.index("--") + 1:]
 models, outdir, units = a[0], a[1], a[2:]
-ELEV = 56.0
 ALL_VIEWS = {"g": -90.0, "b": 200.0}
 VIEWS = {k: ALL_VIEWS[k] for k in os.environ.get("GC_VIEWS", "g").split(",")}
 PX = int(os.environ.get("GC_PX", "200"))

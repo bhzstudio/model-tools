@@ -17,6 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKEL_GATE = os.path.join(HERE, "skel_gate.py")
 ANIM_GATE = os.path.join(HERE, "anim_gate.py")
+BIND_GATE = os.path.join(HERE, "bind_gate.py")
 DEFAULT_RETARGET = os.path.join(HERE, "retarget_unirig.py")
 
 
@@ -37,6 +38,17 @@ def _run_blender_probe(args, fbx: str, archetype: str, outdir: str) -> tuple[boo
     ]
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
     return proc.returncode == 0, gate_json, anim_json
+
+
+def _bind_fails(args, seed: str, outdir: str) -> list[str]:
+    """bind_gate.py on the seed's rigged GLB (before retarget); [] when it passes or no pattern is given."""
+    if not args.rigged_pattern:
+        return []
+    os.makedirs(outdir, exist_ok=True)
+    proc = subprocess.run([sys.executable, BIND_GATE, args.rigged_pattern.format(seed=seed),
+                           os.path.join(outdir, "bind_gate.json"), os.path.join(outdir, "bind_gate.png")],
+                          capture_output=True, text=True)
+    return [] if proc.returncode == 0 else [f"bind_gate: {(proc.stdout + proc.stderr).strip()}"]
 
 
 def _check_gates(outdir: str, unit: str, gate_json: str, anim_json: str) -> tuple[bool, list[str]]:
@@ -64,6 +76,10 @@ def repair_unit(args) -> dict:
             if not os.path.exists(fbx):
                 continue
             attempt_dir = os.path.join(args.outdir, f"{arch}_s{seed}")
+            bind = _bind_fails(args, seed, attempt_dir)
+            if bind:
+                history.append({"archetype": arch, "seed": seed, "status": "BIND_FAIL", "reasons": bind})
+                continue
             ran_ok, gate_json, anim_json = _run_blender_probe(args, fbx, arch, attempt_dir)
             if not ran_ok:
                 history.append({"archetype": arch, "seed": seed, "status": "BLENDER_FAIL"})
@@ -82,6 +98,8 @@ def main() -> None:
     ap.add_argument("--skel-pattern", required=True, help="FBX pattern with {seed}, e.g. mesh/u_skel_s{seed}.fbx")
     ap.add_argument("--unit", required=True)
     ap.add_argument("--outdir", required=True)
+    ap.add_argument("--rigged-pattern", default=None,
+                    help="Rigged GLB pattern with {seed}: bind_gate.py runs on it before the retarget")
     ap.add_argument("--walk-script", default=DEFAULT_RETARGET, help="Blender retarget/animation script")
     ap.add_argument("--blender", default=os.environ.get("BLENDER_BIN", "blender"))
     ap.add_argument("--seeds", default="1,2,3")

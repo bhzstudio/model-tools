@@ -44,6 +44,10 @@ class FailClosed(unittest.TestCase):
         self.py(RIG / "skel_gate.py", self.missing, self.tmp / "out.png")
         self.py(RIG / "skel_gate.py", self.empty("gate.json"), self.tmp / "out.png")
 
+    def test_bind_gate(self):
+        self.py(RIG / "bind_gate.py", self.missing, self.tmp / "out.json", self.tmp / "out.png")
+        self.py(RIG / "bind_gate.py", self.empty("rig.glb"), self.tmp / "out.json", self.tmp / "out.png")
+
     def test_silhouette(self):
         self.py(BLENDER / "silhouette.py", self.missing, self.missing, self.tmp / "out", "--no-render")
         self.py(BLENDER / "silhouette.py", self.empty("sheet.jpg"), self.empty("unit.glb"), self.tmp / "out",

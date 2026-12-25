@@ -20,3 +20,19 @@ in a unit built from them is an adaptation of the clip, so each source's license
 
 Hand-keyed (no reference): the machines (vehicle, tracked, aircraft, crew), the pod, and the
 `keyed_*` motions of biped, quadruped and spider.
+
+## Video references (`tools/vfx_study/`)
+
+`tools/vfx_study/measure.py` measures VFX milestones (`study.json`) and
+`tools/vfx_study/vid2joints.py` extracts human-biped pose frames (`joints.json`).
+Every video clip added here must be listed below with its origin and license.
+
+Capture rules (issue #5 comment 8066696245): single person, full body and feet
+visible for the whole clip, locked/static camera, no occlusion, tight clothing.
+Without real footage, generate a clip with 1 character, plain background, locked
+camera, and beat-by-beat action; trim to the strike before measuring. Human bipeds
+only — quadruped, 8-leg, winged and legless creatures use frame-by-frame review (#7).
+
+| clip | source | license | used for |
+|---|---|---|---|
+| _(none committed yet)_ | add recorded or generated clip URL/provenance | must be permissive (e.g. CC0 / CC-BY) | human-biped VFX / motion study |

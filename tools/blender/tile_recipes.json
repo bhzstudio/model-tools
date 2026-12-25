@@ -1,0 +1,280 @@
+{
+  "version": 1,
+  "size": 128,
+  "mean_target": 0.5,
+  "mean_tol": 0.02,
+  "seam_max_diff": 1,
+  "oklab_max_de": 0.02,
+  "px_per_m_default": 16,
+  "families": {
+    "wood": {
+      "pattern": "strands",
+      "dir": 0,
+      "length": 44,
+      "density": 96,
+      "jitter": 0.3,
+      "contrast": 0.14,
+      "px_per_m": 16,
+      "seed": 101,
+      "prefixes": [
+        "oak",
+        "plank",
+        "wood",
+        "timber",
+        "board",
+        "bark",
+        "log",
+        "barrel_oak",
+        "sawn",
+        "bamboo"
+      ]
+    },
+    "stone": {
+      "pattern": "bond",
+      "dir": 0,
+      "length": 32,
+      "density": 16,
+      "jitter": 0.25,
+      "contrast": 0.16,
+      "px_per_m": 16,
+      "seed": 202,
+      "prefixes": [
+        "stone",
+        "brick",
+        "mud",
+        "concrete",
+        "basalt",
+        "slate",
+        "ash",
+        "clay",
+        "cobble",
+        "granite",
+        "marble",
+        "chalk"
+      ]
+    },
+    "roof": {
+      "pattern": "rows",
+      "dir": 0,
+      "length": 20,
+      "density": 24,
+      "jitter": 0.2,
+      "contrast": 0.17,
+      "px_per_m": 16,
+      "seed": 303,
+      "prefixes": [
+        "roof",
+        "tile",
+        "shingle",
+        "brick_roof"
+      ]
+    },
+    "metal": {
+      "pattern": "plates",
+      "dir": 0,
+      "length": 32,
+      "density": 12,
+      "jitter": 0.12,
+      "contrast": 0.12,
+      "px_per_m": 16,
+      "seed": 404,
+      "prefixes": [
+        "iron",
+        "steel",
+        "brass",
+        "bronze",
+        "copper",
+        "gold",
+        "silver",
+        "cast_iron",
+        "metal",
+        "burnt_steel",
+        "rust",
+        "anchor_rust",
+        "verdigris",
+        "bspk"
+      ]
+    },
+    "cloth": {
+      "pattern": "weave",
+      "dir": 0,
+      "length": 8,
+      "density": 32,
+      "jitter": 0.08,
+      "contrast": 0.1,
+      "px_per_m": 16,
+      "seed": 505,
+      "prefixes": [
+        "cloth",
+        "canvas",
+        "banner",
+        "flag",
+        "sack",
+        "tarp",
+        "fabric",
+        "linen",
+        "felt",
+        "tent"
+      ]
+    },
+    "leather": {
+      "pattern": "scatter",
+      "dir": 25,
+      "length": 10,
+      "density": 140,
+      "jitter": 0.5,
+      "contrast": 0.11,
+      "px_per_m": 16,
+      "seed": 606,
+      "prefixes": [
+        "leather",
+        "hide",
+        "belting",
+        "strap",
+        "tanned",
+        "boot"
+      ]
+    },
+    "scale": {
+      "pattern": "rows",
+      "dir": 0,
+      "length": 16,
+      "density": 32,
+      "jitter": 0.15,
+      "contrast": 0.15,
+      "px_per_m": 16,
+      "seed": 707,
+      "prefixes": [
+        "scale",
+        "chitin",
+        "shell",
+        "carapace"
+      ]
+    },
+    "fur": {
+      "pattern": "strands",
+      "dir": "flow",
+      "length": 18,
+      "density": 180,
+      "jitter": 0.45,
+      "contrast": 0.12,
+      "px_per_m": 16,
+      "seed": 808,
+      "prefixes": [
+        "fur",
+        "pelt",
+        "wool",
+        "hair",
+        "mane"
+      ]
+    },
+    "thatch": {
+      "pattern": "strands",
+      "dir": 75,
+      "length": 28,
+      "density": 160,
+      "jitter": 0.4,
+      "contrast": 0.15,
+      "px_per_m": 16,
+      "seed": 909,
+      "prefixes": [
+        "thatch",
+        "straw",
+        "reed",
+        "hay",
+        "wicker"
+      ]
+    },
+    "ice": {
+      "pattern": "plates",
+      "dir": 18,
+      "length": 36,
+      "density": 10,
+      "jitter": 0.35,
+      "contrast": 0.13,
+      "px_per_m": 16,
+      "seed": 1010,
+      "prefixes": [
+        "ice",
+        "frost",
+        "glacier",
+        "crystal",
+        "lunar",
+        "quartz"
+      ]
+    },
+    "sand": {
+      "pattern": "scatter",
+      "dir": 5,
+      "length": 12,
+      "density": 170,
+      "jitter": 0.35,
+      "contrast": 0.09,
+      "px_per_m": 16,
+      "seed": 1111,
+      "prefixes": [
+        "sand",
+        "sandbag",
+        "baked_sand",
+        "dune",
+        "dirt",
+        "soil",
+        "dust"
+      ]
+    },
+    "grass": {
+      "pattern": "scatter",
+      "dir": 85,
+      "length": 14,
+      "density": 190,
+      "jitter": 0.55,
+      "contrast": 0.13,
+      "px_per_m": 16,
+      "seed": 1212,
+      "prefixes": [
+        "grass",
+        "moss",
+        "lichen",
+        "turf",
+        "foliage",
+        "leaf",
+        "vine",
+        "fern"
+      ]
+    }
+  },
+  "race_strokes": {
+    "human": {
+      "stone": { "pattern": "bond", "jitter": 0.12, "contrast": 0.15 },
+      "roof": { "pattern": "rows", "jitter": 0.1 }
+    },
+    "undead": {
+      "stone": { "pattern": "bond", "jitter": 0.65, "contrast": 0.2 },
+      "wood": { "pattern": "strands", "jitter": 0.6, "dir": "flow" }
+    },
+    "elf": {
+      "stone": { "pattern": "strands", "dir": "flow", "jitter": 0.2, "contrast": 0.11 },
+      "wood": { "pattern": "strands", "dir": "flow", "jitter": 0.15 }
+    },
+    "orc": {
+      "stone": { "pattern": "bond", "jitter": 0.55, "contrast": 0.19 },
+      "metal": { "pattern": "plates", "jitter": 0.45, "contrast": 0.18 }
+    },
+    "mech": {
+      "metal": { "pattern": "plates", "jitter": 0.05, "contrast": 0.14 },
+      "stone": { "pattern": "plates", "jitter": 0.08 }
+    },
+    "northern": {
+      "stone": { "pattern": "bond", "jitter": 0.2, "contrast": 0.16 },
+      "roof": { "pattern": "rows", "jitter": 0.18 }
+    },
+    "desert": {
+      "stone": { "pattern": "bond", "jitter": 0.3, "contrast": 0.12 },
+      "sand": { "pattern": "scatter", "jitter": 0.25 }
+    },
+    "naga": {
+      "stone": { "pattern": "rows", "jitter": 0.28, "contrast": 0.15 },
+      "scale": { "pattern": "rows", "jitter": 0.1 }
+    }
+  }
+}

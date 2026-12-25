@@ -62,6 +62,16 @@ def clip():
     return {"game_h": 1.8, "floor_z": 0.0, "frames": frames}
 
 
+def in_place(d):
+    """Removes the root motion, as game clips have it (the game moves the unit)."""
+    for i, f in enumerate(d["frames"]):
+        for val in f.values():
+            for e in val if isinstance(val, list) else [val]:
+                e["head"][1] -= SPEED * i
+                e["tail"][1] -= SPEED * i
+    return d
+
+
 def bind():
     """Rest pose (straight legs) + a sole grid under each foot and one low ornament vertex under LEG_R."""
     bones, mesh = [bone("pelvis", [0, 0, HIP_Z], [0, 0, HIP_Z + 0.3])], []
@@ -88,8 +98,8 @@ def bends(d, leg):
 class FootLock(unittest.TestCase):
     def test_stance_detected_on_both_feet(self):
         d = clip()
-        specs = foot_lock.leg_specs(d, bind())
-        planted = {leg: [p is not None for p in foot_lock.pins(d, leg, spec)[1]] for leg, spec in specs.items()}
+        tracks = foot_lock.ground(d, bind())[1]
+        planted = {leg: [p is not None for p in pin] for leg, (_, pin) in tracks.items()}
         self.assertTrue(all(planted["LEG_L"]))
         self.assertTrue(all(planted["LEG_R"][:3]) and all(planted["LEG_R"][13:]))
         self.assertFalse(any(planted["LEG_R"][5:11]))
@@ -108,6 +118,20 @@ class FootLock(unittest.TestCase):
         foot_lock.lock(d, bind())
         for leg in SIDES:
             self.assertTrue(((bends(d, leg) * before[leg]).sum(1) > 0).all(), leg)
+
+    def test_in_place_clip_slides_relative_to_treadmill(self):
+        """Pelvis held in place: planted feet ride the ground backward; only a hitch off that speed is slide."""
+        d, b = in_place(clip()), bind()
+        self.assertLess(foot_lock.foot_slide_cm(d, b), 0.5)
+        for f in d["frames"][8:10]:
+            for e in f["LEG_L"][1:]:
+                e["tail"][1] += 0.04
+            f["LEG_L"][2]["head"][1] += 0.04
+        self.assertGreater(foot_lock.foot_slide_cm(d, b), 3)
+        foot_lock.lock(d, b)
+        self.assertLess(foot_lock.foot_slide_cm(d, b), 0.5)
+        toe = np.array([f["LEG_L"][-1]["tail"] for f in d["frames"]])
+        np.testing.assert_allclose(np.diff(toe[:, 1]), SLIDE - SPEED, atol=0.002)
 
     def test_legs_keep_length(self):
         d = clip()

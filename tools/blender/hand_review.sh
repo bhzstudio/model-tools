@@ -29,6 +29,9 @@ mkdir -p "$WORK/sil"
 blender -b --factory-startup -P "${UNIT_SCRIPT:-tools/blender/units/$ID.py}" -- "$OUT/model.glb" >"$WORK/build.log" 2>&1 ||
     { grep -E "Error|Traceback|SystemExit|line " "$WORK/build.log" >&2; exit 1; }
 grep HAND_UNIT "$WORK/build.log" || { tail -20 "$WORK/build.log" >&2; exit 1; }
+# contact / release markers into the clips' extras (tools/clip_markers.py); the strike verdict is the reviewer's (A8)
+blender -b -P tools/blender/attack_gate.py -- "$OUT/model.glb" "$WORK/attack.json" >"$WORK/attack.log" 2>&1 || true
+python3.14 tools/clip_markers.py --stamp "$WORK/attack.json" "$OUT/model.glb" --write
 
 CLIPS="$(node -e 'const d=require("fs").readFileSync(process.argv[1]);console.log(JSON.parse(d.subarray(20,20+d.readUInt32LE(12)).toString()).animations.map(a=>a.name).join(","))' "$OUT/model.glb")"
 blender -b -P tools/blender/hand_views.py -- "$OUT/model.glb" "$WORK/v" 700 "$CLIPS" 4 >"$WORK/views.log" 2>&1

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What a glTF 2.0 file holds, from its JSON only (no Blender, no buffers): extensions, meshes (tris),
-skins (joints), animations (channels, duration), images, extras and the scale of the scene's root nodes.
+skins (joints), animations (channels, duration, extras), images, extras and the scale of the scene's root nodes.
 
     python3.14 tools/glb_summary.py <file.glb|file.gltf>          # the summary, JSON
     python3.14 tools/glb_summary.py --compare a.glb b.glb         # differences matched by name; none = same, exit 0
@@ -66,7 +66,8 @@ def summary(doc):
         "meshes": _named(doc.get("meshes", []), lambda m: sum(_tris(doc, p) for p in m["primitives"])),
         "skins": _named(doc.get("skins", []), lambda s: [nodes[j].get("name") or f"#{j}" for j in s["joints"]]),
         "animations": _named(doc.get("animations", []),
-                             lambda a: {"channels": len(a.get("channels", [])), "duration": _duration(doc, a)}),
+                             lambda a: {"channels": len(a.get("channels", [])), "duration": _duration(doc, a),
+                                        "extras": a.get("extras", {})}),     # clip markers (attack_gate)
         "images": sorted(im.get("name") or im.get("uri") or f"#{i}" for i, im in enumerate(doc.get("images", []))),
         "extras": doc.get("extras", {}),
         "root_scale": _named([nodes[i] for i in roots], lambda n: n.get("scale", [1, 1, 1])),

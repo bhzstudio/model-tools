@@ -46,6 +46,10 @@ the rider's own either way: it is measured from the root, its arm share in the r
 A body with no striking limb at all (a ray: wings and a tail) is graded on the foremost point of its
 trunk (foremost).
 
+out.json also holds "markers": per attack clip (and per spell, cast or shoot clip, MARKED, which is not graded) the
+glTF animation extras contact_frame (a ranged kind: release_frame), recover_frame, frames, fps (marker, contact);
+tools/clip_markers.py writes them into the GLB and lists them.
+
 --ref grades a captured reference (artifacts/anim-ref/<capture>/joints.json) on its own joints. The
 captures hold no weapon, so the effector is the hand, plus, with `blade` (body heights), a blade
 held square to the forearm as KayKit's are: its direction is the forward axis of the hanging arm,
@@ -54,6 +58,7 @@ carried along by the forearm without twist (an estimate: the capture has no hand
 import json
 import math
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -81,6 +86,7 @@ ROOT, TORSO = 0.15, 35.0        # body heights, degrees
 RIDER = "rider."                # bones of a rider: under its melee strike the mount may lunge, the root within LEAP
 NOT_STRIKING = ("wing", "tail", "foot", "shin", "thigh", "wheel")
 TORSOS = ("spine", "spine.2", "spine.1", "body", "hull", "pelvis", "base")
+MARKED = re.compile(r"attack|spell|cast|shoot", re.I)     # clips that carry a contact or release marker
 
 
 # ---------------------------------------------------------------- pure: tracks -> verdict
@@ -104,6 +110,25 @@ def strike(points, height, window=WINDOW):
             if reach > best[0] and points[j][1] - points[i][1] <= BACK * reach:
                 best = (reach, path(points[i:j + 1]), i, j)
     return best
+
+
+def contact(points, start, end, height):
+    """(contact, recover) frame indices of a strike from `start` to `end` (strike's window): contact is the frame
+    in it where the point moves fastest (central difference, so 0 < contact < frames - 1), recover the first frame
+    after `end` where it leaves HOLD body heights of where it arrived (else the last frame), always after contact.
+    No window (start == end): the fastest frame of the whole clip."""
+    n = len(points)
+    frames = range(max(1, start), min(end, n - 2) + 1) or range(1, n - 1)
+    hit = max(frames, key=lambda f: math.dist(points[f - 1], points[f + 1]))
+    recover = next((f for f in range(end + 1, n) if math.dist(points[f], points[end]) > HOLD * height), n - 1)
+    return hit, max(recover, hit + 1)
+
+
+def marker(m, fps):
+    """The glTF animation extras of a graded clip: the frame the blow lands (a shot or a spell: is released), the
+    frame it recovers from its hold, its frame count and rate. Frames count from the clip's first, 0."""
+    hit = "release_frame" if m["kind"] == "ranged" else "contact_frame"
+    return {hit: m["contact"], "recover_frame": m["recover"], "frames": m["frames"], "fps": fps}
 
 
 def sweep(points, height):
@@ -147,7 +172,8 @@ def grade(tips, limbs, root, torso, height, window=WINDOW, kind="melee", armed=N
            "root": max(math.hypot(p[0] - root[0][0], p[1] - root[0][1]) for p in root) / height,
            "torso": pitch_range(torso), "kind": kind, "armed": armed is None or name in armed,
            "mounted": name.startswith(RIDER),
-           "move": max(math.dist(p, pts[0]) for pts in tips.values() for p in pts) / height}
+           "move": max(math.dist(p, pts[0]) for pts in tips.values() for p in pts) / height, "frames": len(root)}
+    out["contact"], out["recover"] = contact(from_root(tips[name]), start, end, height)
     if kind == "spin":
         out["sweep"], out["sweeper"] = max((sweep(from_root(pts), height), name) for name, pts in tips.items()
                                            if not name.startswith("head"))
@@ -432,7 +458,11 @@ def grade_model(glb, clips=()):
     out = {a.name: grade_action(arm, a, points, height, kind_of(names.get(a.name, "")), state) for a in acts}
     for name, m in out.items():
         m["clip"] = names.get(name, "")
-    return {"height": height, "attacks": out}
+    # spells and shots are not graded, only marked: their release frame (tools/clip_markers.py writes them)
+    shots = {a.name: grade_action(arm, a, points, height, "ranged") for a in bpy.data.actions
+             if MARKED.search(a.name) and a.name not in out}
+    fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base
+    return {"height": height, "attacks": out, "markers": {n: marker(m, fps) for n, m in (out | shots).items()}}
 
 
 def main(argv):
@@ -442,7 +472,7 @@ def main(argv):
     else:
         try:            # Blender exits 0 on a script error: a GLB that cannot be read must fail here
             report = grade_model(argv[0], argv[2].split("+") if len(argv) > 2 else ())
-        except (RuntimeError, StopIteration) as err:
+        except (RuntimeError, StopIteration, ValueError) as err:
             print(f"attack_gate: cannot grade {argv[0]}: {err!r}", flush=True)
             return 2
         got = report["attacks"]

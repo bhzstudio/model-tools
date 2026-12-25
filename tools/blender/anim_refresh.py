@@ -41,9 +41,11 @@ from mathutils import Vector
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/blender"))
+sys.path.append(str(ROOT / "tools"))
 
 import attack_gate as AG  # noqa: E402
 import build_unit as BU  # noqa: E402
+import glb_summary as G  # noqa: E402
 import rig_poses as P  # noqa: E402
 
 MODELS = ROOT / "assets/models"
@@ -534,10 +536,20 @@ def swap(arm, old, new, slots):
                 settle(arm, new[name])
 
 
+def keep_extras(path):
+    """The importer drops the animations' extras (the clip markers, tools/clip_markers.py): put them back on the
+    actions, so a kept clip exports them again; a re-keyed one is a new action and leaves its stale marker behind."""
+    for anim in G.read(path).get("animations", []):
+        act = bpy.data.actions.get(anim.get("name", ""))
+        for key, value in (anim.get("extras") or {}).items() if act is not None else ():
+            act[key] = value
+
+
 def refresh(unit, family, slots, hand=None, skin=None):
     path = MODELS / f"{unit}.glb"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(path))
+    keep_extras(path)
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     rig = next((r.split("\t")[1] for r in (ROOT / "data/unit_anim.tsv").read_text().splitlines()
                 if r.split("\t")[0] == unit), None)

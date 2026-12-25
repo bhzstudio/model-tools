@@ -2,6 +2,7 @@
 """Mesh lint of a unit GLB: numpy over the glTF JSON + BIN, no Blender (PIPELINE.md §19.A1).
 
     python3.14 tools/blender/mesh_lint.py <file.glb> [more.glb ...]    # JSON per file
+    python3.14 tools/blender/mesh_lint.py --parts [--ground 0] <file.glb> ...   # delivery gate by piece, exit 1 on fail
 
 lint(glb) -> dict of measurements; failing(lint, textured) -> the names of the gates that fail.
 Only the gates in GATES are enforced (flipped normals, UV range, one atlas, feet on the
@@ -34,6 +35,13 @@ WELD = 1e-5            # vertices closer than this are one vertex when counting 
 RASTER = 1024          # UV overlap raster
 DECAL_CELLS = range(8, 16)   # build_unit.paint_decals: cells 8+i of each 4x4 block
 BLOCK_PX = 256         # build_unit.texturize: one block per material
+# --parts (delivery gate, bx_audit.deliverable of scenario-labs/skills): fractions of the bbox diagonal
+PART_TOL = 0.002       # a piece this close to another touches it
+PART_GAP = 0.01        # farther than this from every other piece: floating (error); between TOL and GAP: warning
+COPLANAR = 1e-4        # same-facing parallel faces closer than this, with shared area: z-fighting (error)
+PARALLEL = 1e-3        # unit normals closer than this (chord, ~radians) are parallel
+OVERLAP_MIN = 1e-6     # shared area (fraction of diagonal^2) that counts as overlap
+PART_SAMPLES = 400_000  # cap on the surface samples the piece distances are measured on
 COMP = {5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 # name -> (check on the lint dict, needs the textured model). Obvious gates only.
@@ -374,24 +382,26 @@ def components(pos, tri):
     return t, idx, connected_components(graph, directed=False)[1][t[:, 0]]
 
 
-def surface_samples(p, rng):
-    """Corners of the triangles p[F,3,3] plus SDF_SAMPLES points uniform on their area."""
+def surface_samples(p, rng, n=SDF_SAMPLES):
+    """(corners of the triangles p[F,3,3] plus n points uniform on their area, unit normal per triangle,
+    triangle of each point)."""
     cross = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
     area = np.linalg.norm(cross, axis=1)
-    pick = rng.choice(len(p), SDF_SAMPLES, p=area / area.sum())
-    u = rng.random((SDF_SAMPLES, 2))
+    pick = rng.choice(len(p), n, p=area / area.sum())
+    u = rng.random((n, 2))
     flip = u.sum(1) > 1
     u[flip] = 1 - u[flip]
     q = p[pick]
     pts = q[:, 0] + u[:, :1] * (q[:, 1] - q[:, 0]) + u[:, 1:] * (q[:, 2] - q[:, 0])
-    return np.concatenate([p.reshape(-1, 3), pts]), cross / np.maximum(area[:, None], 1e-20)
+    return (np.concatenate([p.reshape(-1, 3), pts]), cross / np.maximum(area[:, None], 1e-20),
+            np.concatenate([np.repeat(np.arange(len(p)), 3), pick]))
 
 
 def sdf_report(p, normal, d, voxel):
     """sdf_dev {pct_h, vox: mean/p95/max of |d| on the surface}, hausdorff_sdf (max, % H) and normal_consistency
     (mean |n . grad d| at the centroids, central differences of `d`) of the triangles p[F,3,3]. `d`: points -> field."""
     height = float(np.ptp(p[..., 1]))
-    pts, _ = surface_samples(p, np.random.default_rng(0))
+    pts = surface_samples(p, np.random.default_rng(0))[0]
     dev = np.abs(d(pts))
     eps = 0.25 * voxel
     c, grad = p.mean(1), np.zeros((len(p), 3))
@@ -429,6 +439,146 @@ def shape_report(pos, tri, d=None, voxel=None):
         normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
         normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-20)
         out.update(sdf_report(p, normal, d, voxel or float(np.ptp(p[..., 1])) / 96))
+    return out
+
+
+def piece_names(doc, blob, idx, label):
+    """Name of each piece (label 0..k-1 of the welded triangles `idx`): `<mesh>:<dominant bone>#<label>`,
+    `<mesh>#<label>` without a skin."""
+    from collections import Counter
+    meshes = [m.get("name", f"mesh{i}") for i, m in enumerate(doc["meshes"]) for p in m["primitives"]
+              for _ in range(doc["accessors"][p["indices"]]["count"] // 3)]
+    bones = tri_bones(doc, blob)
+    out = []
+    for c in range(label.max() + 1):
+        mesh, bone = Counter((meshes[i], bones[i]) for i in idx[label == c]).most_common(1)[0][0]
+        out.append(f"{mesh}:{bone}#{c}" if bone else f"{mesh}#{c}")
+    return out
+
+
+def inside(point, p):
+    """The point lies inside the closed triangles p[F,3,3] (generalized winding number > 1/2)."""
+    a, b, c = p[:, 0] - point, p[:, 1] - point, p[:, 2] - point
+    la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
+    num = np.einsum("fd,fd->f", a, np.cross(b, c))
+    den = la * lb * lc + np.einsum("fd,fd->f", a, b) * lc + np.einsum("fd,fd->f", b, c) * la \
+        + np.einsum("fd,fd->f", c, a) * lb
+    return abs(np.arctan2(num, den).sum()) > np.pi
+
+
+def piece_contacts(p, label, diag):
+    """({(a, b): distance} of the piece pairs within PART_GAP * diag of each other, samples, piece of each).
+    Distances run on surface samples about PART_TOL * diag / 2 apart; a piece inside another is at 0."""
+    import itertools
+
+    from scipy.spatial import cKDTree
+    area = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum() / 2
+    n = int(min(area / (PART_TOL * diag / 2) ** 2, PART_SAMPLES))
+    pts, _, of = surface_samples(p, np.random.default_rng(0), n)
+    piece, k, reach = label[of], label.max() + 1, PART_GAP * diag
+    own = [pts[piece == c] for c in range(k)]
+    lo, hi = np.array([q.min(0) for q in own]), np.array([q.max(0) for q in own])
+    trees, near = [cKDTree(q) for q in own], {}
+    for a, b in itertools.combinations(range(k), 2):
+        if np.maximum(lo[a] - hi[b], lo[b] - hi[a]).max() > reach:
+            continue
+        d = float(trees[b].query(own[a], distance_upper_bound=reach)[0].min())
+        if d > PART_TOL * diag and (inside(own[a][0], p[label == b]) or inside(own[b][0], p[label == a])):
+            d = 0.0
+        if d <= reach:
+            near[(a, b)] = d
+    return near, pts, piece
+
+
+def nearest_gaps(near, pts, piece, k):
+    """Distance of each piece to the closest other one (inf for a lone piece)."""
+    from scipy.spatial import cKDTree
+    gap = np.full(k, np.inf)
+    for (a, b), d in near.items():
+        gap[a], gap[b] = min(gap[a], d), min(gap[b], d)
+    for a in np.flatnonzero(np.isinf(gap)) if k > 1 else ():
+        gap[a] = cKDTree(pts[piece != a]).query(pts[piece == a])[0].min()
+    return gap
+
+
+def unsupported(near, p, label, ground, diag):
+    """Pieces with no chain of contacts (<= PART_GAP) down to a piece touching y = ground."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    k = label.max() + 1
+    low = np.full(k, np.inf)
+    np.minimum.at(low, label, p[..., 1].min(1))
+    pairs = np.array(list(near), int).reshape(-1, 2)
+    comp = connected_components(coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(k, k)),
+                                directed=False)[1]
+    held = np.unique(comp[low <= ground + PART_TOL * diag])
+    return np.flatnonzero(~np.isin(comp, held))
+
+
+def clip_area(a, b):
+    """Area of the intersection of the 2D triangles a[3,2] and b[3,2] (Sutherland-Hodgman)."""
+    def cross(u, v):
+        return float(u[0] * v[1] - u[1] * v[0])
+    if cross(b[1] - b[0], b[2] - b[0]) < 0:
+        b = b[::-1]
+    poly = list(a)
+    for i in range(3):
+        e0, edge = b[i], b[(i + 1) % 3] - b[i]
+        side = [cross(edge, q - e0) for q in poly]
+        out = []
+        for j, (q, s) in enumerate(zip(poly, side)):
+            q1, s1 = poly[(j + 1) % len(poly)], side[(j + 1) % len(poly)]
+            if s >= 0:
+                out.append(q)
+            if s * s1 < 0:
+                out.append(q + (q1 - q) * s / (s - s1))
+        poly = out
+        if len(poly) < 3:
+            return 0.0
+    x, y = np.array(poly).T
+    return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+
+
+def zfight_pairs(p, diag):
+    """Pairs (i, j) of the triangles p[F,3,3] that face the same way on the same plane (within PARALLEL and
+    COPLANAR * diag) and share area: z-fighting."""
+    from scipy.spatial import cKDTree
+    cross = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    area = np.linalg.norm(cross, axis=1)
+    live = np.flatnonzero(area > 1e-12 * diag ** 2)
+    n = cross[live] / area[live, None]
+    off = np.einsum("fd,fd->f", n, p[live, 0])
+    key = np.hstack([n, off[:, None] * (PARALLEL / (COPLANAR * diag))])
+    out = []
+    for i, j in cKDTree(key).query_pairs(PARALLEL * np.sqrt(2), output_type="ndarray"):
+        drop = np.delete([0, 1, 2], np.abs(n[i]).argmax())
+        if clip_area(p[live[i]][:, drop], p[live[j]][:, drop]) > OVERLAP_MIN * diag ** 2:
+            out.append((int(live[i]), int(live[j])))
+    return out
+
+
+def parts(glb, ground=None):
+    """Delivery gate by piece (welded connected component): floating pieces (farther than PART_GAP of the
+    diagonal from every other piece; PART_TOL..PART_GAP is a warning), z-fighting face pairs and, with `ground`,
+    pieces without support down to y = ground. `errors` empty = pass."""
+    doc, blob = read_glb(glb)
+    pos, _, _, tri = geometry(doc, blob)
+    t, idx, label = components(pos, tri)
+    if not len(t):
+        raise ValueError(f"{glb}: no triangles")
+    label = np.unique(label, return_inverse=True)[1]
+    names, p = piece_names(doc, blob, idx, label), pos[tri[idx]]
+    diag = float(np.linalg.norm(np.ptp(pos, 0)))
+    near, pts, piece = piece_contacts(p, label, diag)
+    gap = nearest_gaps(near, pts, piece, len(names)) / diag
+    show = lambda cs: [{"piece": names[c], "gap_pct": round(100 * float(gap[c]), 2)} for c in cs]  # noqa: E731
+    z = zfight_pairs(p, diag)
+    out = {"pieces": len(names), "diagonal": round(diag, 4),
+           "floating": show(np.flatnonzero(np.isfinite(gap) & (gap > PART_GAP))),
+           "loose": show(np.flatnonzero((gap > PART_TOL) & (gap <= PART_GAP))),
+           "zfight": len(z), "zfight_pieces": sorted({f"{names[label[i]]}|{names[label[j]]}" for i, j in z}),
+           "unsupported": [names[c] for c in unsupported(near, p, label, ground, diag)] if ground is not None else []}
+    out["errors"] = [k for k in ("floating", "zfight", "unsupported") if out[k]]
     return out
 
 
@@ -584,10 +734,20 @@ if __name__ == "__main__":
     ap.add_argument("--layout", default="unit", choices=("unit", "building"))
     ap.add_argument("--rig", default=None)
     ap.add_argument("--no-sdf", action="store_true", help="skip the shape-vs-SDF metrics (they recompute the field, ~1 s)")
+    ap.add_argument("--parts", action="store_true", help="instead of the lint: delivery gate by piece (floating, "
+                    "z-fighting, --ground support); exits 1 when any GLB fails")
+    ap.add_argument("--ground", type=float, default=None, help="with --parts: every piece must rest on y = GROUND")
     a = ap.parse_args()
+    failed = []
     for f in a.glbs:
-        if a.decimate:
+        if a.parts:
+            report = parts(f, a.ground)
+            failed += [str(f)] * bool(report["errors"])
+            print(json.dumps({str(f): report}))
+        elif a.decimate:
             with tempfile.TemporaryDirectory() as tmp:
                 print(json.dumps({str(f): decimate_loss(f, a.decimate, tmp, a.layout, a.rig)}))
         else:
             print(json.dumps({str(f): lint(f, sdf=not a.no_sdf)}))
+    if failed:
+        sys.exit(f"parts gate failed: {' '.join(failed)}")

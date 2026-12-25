@@ -2,6 +2,7 @@
 import json
 import pathlib
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -30,22 +31,25 @@ TRIS = [(0, 3, 2), (0, 1, 3), (4, 7, 5), (4, 6, 7), (0, 5, 1), (0, 4, 5),
         (2, 7, 6), (2, 3, 7), (0, 6, 4), (0, 2, 6), (1, 7, 3), (1, 5, 7)]
 
 
-def glb(path, tris=TRIS, scale=None, lift=0.0):
-    """A one-primitive GLB of the cube; vertex normals point away from the centre."""
-    pos = (np.array(CUBE) + [0, lift, 0]).astype("<f4")
-    nor = (np.array(CUBE, "<f4") - 0.5)
+def glb(path, tris=TRIS, scale=None, lift=0.0, cubes=None):
+    """A one-primitive GLB (mesh "body") of the cube, or of `cubes` = [(corner, size)]; vertex normals point
+    away from each cube's centre."""
+    cubes = cubes or [((0, lift, 0), 1.0)]
+    pos = np.vstack([np.array(CUBE) * size + corner for corner, size in cubes]).astype("<f4")
+    nor = np.vstack([np.array(CUBE, "<f4") - 0.5] * len(cubes))
     nor /= np.linalg.norm(nor, axis=1, keepdims=True)
-    idx = np.array(tris, "<u2").ravel()
+    idx = np.array([[v + 8 * k for v in t] for k in range(len(cubes)) for t in tris], "<u2").ravel()
+    vb = len(pos) * 12
     blob = pos.tobytes() + nor.astype("<f4").tobytes() + idx.tobytes()
     node = {"mesh": 0, **({"scale": scale} if scale else {})}
     doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [node],
-           "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2}]}],
+           "meshes": [{"name": "body", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2}]}],
            "buffers": [{"byteLength": len(blob)}],
-           "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 96},
-                           {"buffer": 0, "byteOffset": 96, "byteLength": 96},
-                           {"buffer": 0, "byteOffset": 192, "byteLength": len(idx) * 2}],
-           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3"},
-                         {"bufferView": 1, "componentType": 5126, "count": 8, "type": "VEC3"},
+           "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": vb},
+                           {"buffer": 0, "byteOffset": vb, "byteLength": vb},
+                           {"buffer": 0, "byteOffset": 2 * vb, "byteLength": len(idx) * 2}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3"},
+                         {"bufferView": 1, "componentType": 5126, "count": len(pos), "type": "VEC3"},
                          {"bufferView": 2, "componentType": 5123, "count": len(idx), "type": "SCALAR"}]}
     js = json.dumps(doc).encode()
     js += b" " * (-len(js) % 4)
@@ -124,6 +128,42 @@ class Lint(unittest.TestCase):
         m = L.lint(g)
         self.assertEqual((m["components"], m["components_body"]), (1, 3))
         self.assertEqual(L.failing(m, textured=False), ["components_body == 1"])
+
+
+class Parts(unittest.TestCase):
+    """#16: delivery gate by piece (mesh_lint.py --parts)."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+
+    def run_parts(self, name, cubes, *args):
+        g = glb(self.tmp / name, cubes=cubes)
+        run = subprocess.run([sys.executable, str(ROOT / "tools/blender/mesh_lint.py"), str(g), "--parts", *args],
+                             capture_output=True, text=True)
+        return run.returncode, json.loads(run.stdout)[str(g)]
+
+    def test_piece_floating_at_5pct_of_the_diagonal_fails_and_is_named(self):
+        gap = 0.05 * np.sqrt(1 + 1.4 ** 2 + 1)        # bbox 1 x 1.4 x 1: base cube + 0.4 tower on it
+        cubes = [((0, 0, 0), 1.0), ((0.1, 1, 0.1), 0.4), ((0.7, 1 + gap, 0.7), 0.3)]
+        code, rep = self.run_parts("float.glb", cubes, "--ground", "0")
+        self.assertEqual(code, 1)
+        self.assertEqual([f["piece"] for f in rep["floating"]], ["body#2"])
+        self.assertAlmostEqual(rep["floating"][0]["gap_pct"], 5.0, delta=0.3)
+        self.assertEqual((rep["unsupported"], rep["errors"]), (["body#2"], ["floating", "unsupported"]))
+        cubes[2] = ((0.7, 1, 0.7), 0.3)
+        code, rep = self.run_parts("touch.glb", cubes, "--ground", "0")
+        self.assertEqual((code, rep["errors"]), (0, []))
+
+    def test_piece_resting_on_another_passes(self):
+        code, rep = self.run_parts("touch.glb", [((0, 0, 0), 1.0), ((0.25, 1, 0.25), 0.5)], "--ground", "0")
+        self.assertEqual((code, rep["pieces"], rep["errors"], rep["loose"]), (0, 2, [], []))
+
+    def test_overlapping_coplanar_faces_are_z_fighting(self):
+        code, rep = self.run_parts("z.glb", [((0, 0, 0), 1.0), ((0.5, 0, 0), 1.0)])
+        self.assertEqual((code, rep["errors"], rep["floating"]), (1, ["zfight"], []))
+        self.assertGreater(rep["zfight"], 0)
+        self.assertEqual(rep["zfight_pieces"], ["body#0|body#1"])
 
 
 class MirrorOverlap(unittest.TestCase):

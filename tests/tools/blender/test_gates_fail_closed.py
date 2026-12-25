@@ -52,6 +52,8 @@ class FailClosed(unittest.TestCase):
     def test_mesh_lint(self):
         self.py(BLENDER / "mesh_lint.py", self.missing, "--no-sdf")
         self.py(BLENDER / "mesh_lint.py", self.empty("unit.glb"), "--no-sdf")
+        self.py(BLENDER / "mesh_lint.py", self.missing, "--parts")
+        self.py(BLENDER / "mesh_lint.py", self.empty("unit.glb"), "--parts")
 
     def test_building_holes(self):
         self.py(BLENDER / "building_holes.py", self.missing, "--check")

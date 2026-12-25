@@ -34,6 +34,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/blender"))
 sys.path.insert(0, str(ROOT / "tools"))
 
+import glb_summary as G  # noqa: E402
 import rig_motions as M  # noqa: E402
 import rig_poses as P  # noqa: E402
 
@@ -1006,9 +1007,11 @@ def inject(unit_id, model_row):
     rounded = [(a[0], a[1], {n: [[round(c, 5) for c in q] for q in v] for n, v in a[2].items()},
                 {n: [[round(c, 5) for c in t] for t in v] for n, v in a[3].items()}) for a in anims]
     digest = hashlib.sha1(json.dumps([VERSION, rounded], sort_keys=True).encode()).hexdigest()
+    original = glb.read_bytes()
     doc, bin_ = read_glb(glb)
     if doc.get("extras", {}).get("cf_inject", {}).get("hash") == digest:
         return "up to date"
+    before = untouched(G.summary(doc))
     bin_ = strip_previous(doc, bin_)
     mark = {"bin": len(bin_), "accessors": len(doc.get("accessors", [])), "views": len(doc.get("bufferViews", [])),
             "hash": digest}
@@ -1017,7 +1020,18 @@ def inject(unit_id, model_row):
     doc["buffers"][0]["byteLength"] = len(bin_) + (-len(bin_) % 4)
     doc.setdefault("extras", {})["cf_inject"] = mark
     write_glb(glb, doc, bin_)
+    lost = G.compare(before, untouched(G.summary(G.read(glb))))
+    if lost:
+        glb.write_bytes(original)
+        sys.exit(f"inject_clips: {unit_id}: the rewritten GLB lost what it had (restored):\n" + "\n".join(lost))
     return "injected " + ",".join(a[0] for a in anims)
+
+
+def untouched(summary):
+    """A glb_summary without what an injection changes (our cf_ clips, extras.cf_inject): the rest must survive."""
+    anims = {k: v for k, v in summary["animations"].items() if not k.startswith(PREFIX)}
+    extras = {k: v for k, v in summary["extras"].items() if k != "cf_inject"}
+    return dict(summary, animations=anims, extras=extras)
 
 
 def _rig_mark(unit_id):

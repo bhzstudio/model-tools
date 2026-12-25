@@ -28,6 +28,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "blender"))
 import game_paths  # noqa: E402
+import glb_summary as G  # noqa: E402
 import hand_models_set as S  # noqa: E402
 
 SHEETS = "artifacts/model-sheets/"
@@ -103,6 +104,9 @@ def write(game, text, copies, refresh_text, refresh_path=REFRESH):
         if stale({to: frm}):
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(frm, to)
+            lost = G.compare(G.summary(G.read(frm)), G.summary(G.read(to))) if to.suffix == ".glb" else []
+            if lost:
+                sys.exit(f"hand_models_install: {to} differs from {frm}:\n" + "\n".join(lost))
     (game / "data/models.tsv").write_text(text)
     refresh_path.write_text(refresh_text)
 

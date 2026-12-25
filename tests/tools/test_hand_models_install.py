@@ -20,7 +20,7 @@ HEADER = ["unit_id", "name", "url", "sha256", "clip_idle", "clip_walk", "clip_at
 
 
 def glb(path, clips):
-    doc = json.dumps({"animations": [{"name": n} for n in clips]}).encode()
+    doc = json.dumps({"asset": {"version": "2.0"}, "animations": [{"name": n} for n in clips]}).encode()
     doc += b" " * (-len(doc) % 4)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(struct.pack("<III", 0x46546C67, 2, 20 + len(doc)) + struct.pack("<II", len(doc), 0x4E4F534A)

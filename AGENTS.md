@@ -43,3 +43,4 @@ tools grade them against concept sheets. `paper/` is the research write-up (Port
 
 ## model-tools
 This repo is becoming model-tools, one engine serving several games. How a game uses it, and the only allowed way to move code into `model_tools/`: `FOR-AGENTS.md`.
+Reusable agent guides for rig, VFX study, and polish loop: `skills/`.

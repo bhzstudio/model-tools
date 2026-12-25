@@ -550,6 +550,21 @@ BODY = ("hull", "body", "spine.1", "base", "cradle", "pelvis")
 HOVER = {"wraith", "pod", "shard", "aircraft", "wyrm", "drake", "harpy", "mounted_flyer",
          "bird", "bird_rider", "ray"}
 
+# Gait rule per family (#7), what anim_check.py measures on the walk clip. "feet": foot bone (its tail touches the
+# ground) -> stance phase in cycles, compared relative to the first foot within GAIT_TOL. "wings": the downstroke takes
+# at most DOWN_MAX of a beat (faster, so stronger, than the upstroke) and the tip (tail of `tip`) peaks after the root
+# (tail of `root`) by (0, TIP_LAG_MAX] of a beat. A family without an entry is listed by the check, never failed.
+GAIT_TOL = 0.05
+GROUP_LAG = 0.1     # eight legs: two alternating groups (odd / even legs), each leg this much of a cycle after the last
+DOWN_MAX = 0.47
+TIP_LAG_MAX = 0.25
+EIGHT = {f"leg{i + 1}.lower": 0.5 * (i % 2) + GROUP_LAG * (i // 2) for i in range(8)}
+WINGED = {"wings": {"root": "wing1.upper", "tip": "wing1.lower"}}
+GAITS = {"biped": {"feet": {"foot.L": 0.0, "foot.R": 0.5}},
+         "quadruped": {"feet": {f"{leg}.lower": ph for leg, ph in TROT.items()}},
+         "spider": {"feet": EIGHT}, "spider_high": {"feet": EIGHT},
+         "bird": WINGED, "bird_rider": WINGED}
+
 
 def _cycle(channels, frames=CYCLE, step=STEP):
     """channels: {bone: (axis 0-2, amplitude deg, phase in cycles, lift metres)}. The
@@ -568,12 +583,13 @@ def _cycle(channels, frames=CYCLE, step=STEP):
     return out
 
 
-def _gait(names):
+def _gait(names, phases=None):
+    """`phases`: the family's GAITS feet (leg<N>.lower -> phase), over the default trot / alternating ring."""
     legs = sorted({b.split(".")[0] for b in names if b.startswith("leg")})
     ch = {}
     for i, leg in enumerate(legs):
         four = len(legs) == 4 and "spine.1" in names     # a quadruped body trots
-        ph = TROT[leg] if four else 0.5 * (i % 2)
+        ph = (phases or {}).get(f"{leg}.lower", TROT[leg] if four else 0.5 * (i % 2))
         fore_aft = four or len(legs) == 2
         ch[f"{leg}.upper"] = (0 if fore_aft else 2, 24.0, ph, 0.0)   # fore-aft vs. sweep
         ch[f"{leg}.lower"] = (0, 14.0, ph + 0.25, 0.0)
@@ -624,7 +640,7 @@ def walk(family):
     names = bones(family)
     if any(b.startswith("wheel") for b in names):
         return _rolling(family, names)
-    ch = {**_wave(names), **_gait(names), **_flap(names)}
+    ch = {**_wave(names), **_gait(names, GAITS.get(family, {}).get("feet")), **_flap(names)}
     ch[_body(names)] = (0, 2.0, 0.0, 0.02)
     if "rider.spine" in names:
         ch["rider.spine"] = (0, 3.0, 0.25, 0.0)      # the rider rocks with the mount
